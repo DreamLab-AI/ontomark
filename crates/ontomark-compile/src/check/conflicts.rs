@@ -9,6 +9,7 @@
 //! |---|---|---|
 //! | `DUPLICATE_CONCEPT` | high | distinct IRIs share a normalised label |
 //! | `SUBCLASS_CYCLE` | high | a cycle in `is-a` — logically impossible |
+//! | `DEPENDENCY_CYCLE` | high | a cycle in `requires` / `depends-on` — both are transitive, so every member would require itself |
 //! | `RELATION_CONTRADICTION` | medium | a class is both `is-a` and `contrasts-with` the same target |
 //! | `TYPE_CONFLICT` | medium | a class's parent is declared an Individual |
 //!
@@ -248,6 +249,94 @@ fn subclass_cycles(corpus: &Corpus) -> Vec<Conflict> {
     out
 }
 
+/// Strongly connected groups in the `requires` / `depends-on` graph.
+///
+/// Both relations are `owl:TransitiveProperty` (and `requires` is a
+/// sub-property of `dependsOn`), so the reasoner sees their union. A cycle of
+/// any length, not just a reciprocal pair, makes every member require itself
+/// and every other member, and the implied closure grows with the square of the
+/// group's size. One conflict is reported per group.
+fn dependency_cycles(corpus: &Corpus) -> Vec<Conflict> {
+    let mut adj: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for r in entities(corpus) {
+        for key in ["requires", "dependsOn"] {
+            if let Some(refs) = r.relations.get(key) {
+                for t in refs.iter().filter(|t| !t.iri.is_empty()) {
+                    adj.entry(r.iri.as_str()).or_default().push(t.iri.as_str());
+                }
+            }
+        }
+    }
+    // Iterative Tarjan, so a long chain cannot overflow the stack.
+    let mut index: HashMap<&str, usize> = HashMap::new();
+    let mut low: HashMap<&str, usize> = HashMap::new();
+    let mut on_stack: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    let mut stack: Vec<&str> = Vec::new();
+    let mut counter = 0usize;
+    let mut out = Vec::new();
+    for root in adj.keys().copied() {
+        if index.contains_key(root) {
+            continue;
+        }
+        let mut work: Vec<(&str, usize)> = vec![(root, 0)];
+        while let Some((v, i)) = work.pop() {
+            if i == 0 {
+                index.insert(v, counter);
+                low.insert(v, counter);
+                counter += 1;
+                stack.push(v);
+                on_stack.insert(v);
+            }
+            let nexts = adj.get(v).map_or(&[][..], Vec::as_slice);
+            if i < nexts.len() {
+                work.push((v, i + 1));
+                let w = nexts[i];
+                if !index.contains_key(w) {
+                    work.push((w, 0));
+                } else if on_stack.contains(w) {
+                    let lw = index[w];
+                    let lv = low[v];
+                    low.insert(v, lv.min(lw));
+                }
+            } else {
+                if let Some(&(parent, _)) = work.last() {
+                    let lp = low[parent];
+                    let lv = low[v];
+                    low.insert(parent, lp.min(lv));
+                }
+                if low[v] == index[v] {
+                    let mut group: Vec<&str> = Vec::new();
+                    while let Some(w) = stack.pop() {
+                        on_stack.remove(w);
+                        group.push(w);
+                        if w == v {
+                            break;
+                        }
+                    }
+                    let self_loop = group.len() == 1 && nexts.contains(&v);
+                    if group.len() > 1 || self_loop {
+                        group.sort_unstable();
+                        let shown: Vec<&str> = group.iter().take(6).copied().collect();
+                        out.push(Conflict {
+                            kind: "DEPENDENCY_CYCLE".into(),
+                            severity: Severity::High,
+                            subjects: group.iter().map(|s| (*s).to_owned()).collect(),
+                            detail: format!(
+                                "requires/depends-on cycle among {} classes (transitive, so each would require itself): {}{}",
+                                group.len(),
+                                shown.join(", "),
+                                if group.len() > shown.len() { ", ..." } else { "" }
+                            ),
+                        });
+                    }
+                }
+            }
+        }
+    }
+    out.sort_by(|a, b| a.subjects.cmp(&b.subjects));
+    out
+}
+
 /// A class that both `is-a` and `contrasts-with` the same target.
 fn relation_contradictions(corpus: &Corpus) -> Vec<Conflict> {
     let mut out = Vec::new();
@@ -313,6 +402,7 @@ pub fn analyse(corpus: &Corpus, severity_gate: &str) -> Report {
     let mut conflicts: Vec<Conflict> = duplicate_concepts(corpus)
         .into_iter()
         .chain(subclass_cycles(corpus))
+        .chain(dependency_cycles(corpus))
         .chain(relation_contradictions(corpus))
         .chain(type_conflicts(corpus))
         .collect();
@@ -445,6 +535,50 @@ relations:
                 .count(),
             1
         );
+    }
+
+    #[test]
+    fn a_longer_requires_depends_on_cycle_is_one_high_conflict() {
+        let r = analyse(
+            &corpus(vec![
+                ("A", "requires: [\"[[B]]\"]\n"),
+                ("B", "depends-on: [\"[[C]]\"]\n"),
+                ("C", "requires: [\"[[A]]\"]\n"),
+                ("D", "requires: [\"[[A]]\"]\n"),
+            ]),
+            "high",
+        );
+        let c: Vec<_> = r
+            .conflicts
+            .iter()
+            .filter(|c| c.kind == "DEPENDENCY_CYCLE")
+            .collect();
+        assert_eq!(c.len(), 1);
+        assert_eq!(
+            c[0].subjects.len(),
+            3,
+            "D leads into the loop but is not in it"
+        );
+        assert!(!r.ok());
+    }
+
+    #[test]
+    fn an_acyclic_requires_chain_is_clean() {
+        let r = analyse(
+            &corpus(vec![
+                ("A", "requires: [\"[[B]]\"]\n"),
+                ("B", "depends-on: [\"[[C]]\"]\n"),
+                ("C", ""),
+            ]),
+            "high",
+        );
+        assert!(!kinds(&r).contains(&"DEPENDENCY_CYCLE"));
+    }
+
+    #[test]
+    fn a_requires_self_loop_is_a_cycle() {
+        let r = analyse(&corpus(vec![("A", "requires: [\"[[A]]\"]\n")]), "high");
+        assert!(kinds(&r).contains(&"DEPENDENCY_CYCLE"));
     }
 
     #[test]
