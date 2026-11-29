@@ -98,11 +98,6 @@
       "name": "graph/bridges.json",
       "sha256": "3d69ba9df80f9907373268c86da30804a458f3484cd3b5ae8ab9910e950de9cc",
       "bytes": 633
-    },
-    {
-      "name": "ontology-dl.ttl",
-      "sha256": "d29e7b81973f41480173fc275a8ba755fd21fbef662dd49f1c44b0703717caca",
-      "bytes": 117249
     }
   ]
 }

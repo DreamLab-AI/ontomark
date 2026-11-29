@@ -1228,11 +1228,6 @@
       "name": "data/.generation.json",
       "sha256": "89d41c66a34410d315fc73fc68f8aaa6aad25dd1d0e4f5219b838284826e35e9",
       "bytes": 3332
-    },
-    {
-      "name": "data/ontology-dl.ttl",
-      "sha256": "d29e7b81973f41480173fc275a8ba755fd21fbef662dd49f1c44b0703717caca",
-      "bytes": 117249
     }
   ]
 }

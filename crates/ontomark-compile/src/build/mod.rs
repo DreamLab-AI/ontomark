@@ -933,13 +933,6 @@ pub fn run_with(
         }
     }
     staged.add("data/ontology.ttl", turtle::serialise(profile, &graph));
-    // The same ontology without the two transitive-property characteristics,
-    // for OWL 2 DL tools (Protege with ELK or HermiT) that cannot classify the
-    // full file in reasonable time. `ontology.ttl` stays the reasoned source.
-    staged.add(
-        "data/ontology-dl.ttl",
-        turtle::serialise(profile, &graph.without_transitivity()),
-    );
     // Vocabulary 3: closed statements go to their own file, never into the
     // ontology the reasoner reads (ADR-VG-010 §7). Always written under
     // version 3 (a prologue only when no page has one), so the file set does
