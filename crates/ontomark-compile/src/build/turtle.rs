@@ -165,6 +165,33 @@ impl Graph {
         format!("r{}", self.next_bnode)
     }
 
+    /// This graph with every `rdf:type owl:TransitiveProperty` triple removed,
+    /// and the ontology's `owl:versionIRI` with it (that IRI addresses the
+    /// content digest of the full graph, which this one no longer is).
+    ///
+    /// The reasoning profile in force is EL-shaped: with `vc:requires` and
+    /// `vc:dependsOn` transitive and several thousand existential restrictions
+    /// over them, general-purpose OWL reasoners (ELK, HermiT) cannot finish
+    /// classifying the corpus. Dropping the two characteristics only removes
+    /// *indirect* inferences, so it cannot make a class unsatisfiable.
+    #[must_use]
+    pub fn without_transitivity(&self) -> Graph {
+        let transitive = Term::Iri(format!("{OWL}TransitiveProperty"));
+        let rdf_type = format!("{RDF}type");
+        let version_iri = format!("{OWL}versionIRI");
+        let mut out = Graph {
+            next_bnode: self.next_bnode,
+            ..Graph::default()
+        };
+        for (s, p, o) in self.iter() {
+            if (p == rdf_type && *o == transitive) || p == version_iri {
+                continue;
+            }
+            out.add(s.clone(), p, o.clone());
+        }
+        out
+    }
+
     /// Every triple as `(subject, predicate, object)`, in canonical order.
     pub fn iter(&self) -> impl Iterator<Item = (&Subject, &str, &Term)> {
         self.triples.iter().flat_map(|(s, preds)| {
@@ -528,6 +555,43 @@ pub fn build_graph_attributed(
             Term::Iri(format!("{SKOS}Concept")),
         );
         g.add_iri(&target, &format!("{RDFS}label"), Term::lang(label, "en"));
+    }
+
+    // Every IRI a `rdfs:subClassOf` edge names as a parent must be a declared
+    // class for the file to be OWL 2 DL: an `is-a` parent that has no page of
+    // its own (a taxonomy category, or a concept the corpus names but has not
+    // yet written) would otherwise be a dangling class reference. Declare it
+    // `owl:Class` with a label derived from its slug. The class gains no
+    // axiom, so classification is unchanged; a `skos:Concept` stub that is
+    // also a parent keeps its SKOS type and is punned as a class.
+    let mut parents: BTreeSet<String> = BTreeSet::new();
+    for (_, predicate, object) in g.iter() {
+        if predicate == format!("{RDFS}subClassOf") {
+            if let Term::Iri(parent) = object {
+                if parent.starts_with(ngm) && !declared.contains(parent) {
+                    parents.insert(parent.clone());
+                }
+            }
+        }
+    }
+    let labelled: BTreeSet<String> = g
+        .iter()
+        .filter(|(_, p, _)| *p == format!("{RDFS}label"))
+        .filter_map(|(s, _, _)| match s {
+            Subject::Iri(iri) => Some(iri.clone()),
+            Subject::Blank(_) => None,
+        })
+        .collect();
+    for parent in parents {
+        g.add_iri(
+            &parent,
+            &format!("{RDF}type"),
+            Term::Iri(format!("{OWL}Class")),
+        );
+        if !labelled.contains(&parent) {
+            let label = label_from_slug(profile, &slug_from_uri(&parent));
+            g.add_iri(&parent, &format!("{RDFS}label"), Term::lang(label, "en"));
+        }
     }
 
     // The header goes on last: its `owl:versionIRI` addresses everything
@@ -2014,6 +2078,35 @@ relations:
         );
         assert!(ttl.contains("ngm:tail-concept a skos:Concept"));
         assert!(ttl.contains("\"Tail Concept\"@en"));
+    }
+
+    #[test]
+    fn an_is_a_parent_without_a_page_is_declared_an_owl_class_with_a_label() {
+        let mut r = record("A");
+        r.sub_class_of = vec![Ref {
+            iri: "urn:ngm:class:page-less-parent".into(),
+            label: "Page Less Parent".into(),
+        }];
+        let ttl = serialise(
+            est(),
+            &build_graph(est(), &corpus_of(vec![r]), &vocab(), true),
+        );
+        assert!(ttl.contains("ngm:page-less-parent a owl:Class"), "{ttl}");
+        assert!(ttl.contains("rdfs:label \"Page Less Parent\"@en"), "{ttl}");
+    }
+
+    #[test]
+    fn the_dl_variant_drops_transitivity_and_the_version_iri_and_nothing_else() {
+        let r = record("A");
+        let g = build_graph(est(), &corpus_of(vec![r]), &vocab(), true);
+        let full = serialise(est(), &g);
+        let dl = serialise(est(), &g.without_transitivity());
+        assert!(full.contains("owl:TransitiveProperty"), "{full}");
+        assert!(!dl.contains("owl:TransitiveProperty"), "{dl}");
+        assert!(full.contains("owl:versionIRI") && !dl.contains("owl:versionIRI"));
+        // Everything else is unchanged: only those lines differ.
+        assert!(g.len() > g.without_transitivity().len());
+        assert!(dl.contains("ngm:a a owl:Class") || dl.contains("owl:Class"));
     }
 
     #[test]

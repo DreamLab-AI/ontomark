@@ -3,7 +3,7 @@
   "commit": "9c5b6e5852d05eb6c616c2495f366f251ed5d7eb",
   "dirty": false,
   "content_digest": "468266ac9f7b7b93e37895543ff204f0bfe9c9d120f4a86419d2efca5830e8cf",
-  "ontology_digest": "sha256-12-b4ff9705d14d",
+  "ontology_digest": "sha256-12-1a32bc155df4",
   "generated_at": "2026-10-11T19:05:13.504876+00:00",
   "class_count": 53,
   "page_count": 53,
@@ -11,8 +11,8 @@
   "artifacts": [
     {
       "name": "data/ontology.ttl",
-      "sha256": "b4ca88c0355f97bcadb09203cd926ac6711535a192c938348b28842ce52c3d7c",
-      "bytes": 115174
+      "sha256": "7bdfbde22a2284d3de82b057a95687f131769d4fdf804963db0aa15a297fc181",
+      "bytes": 117396
     },
     {
       "name": "data/ontology-inferred.ttl",
@@ -1228,6 +1228,11 @@
       "name": "data/.generation.json",
       "sha256": "89d41c66a34410d315fc73fc68f8aaa6aad25dd1d0e4f5219b838284826e35e9",
       "bytes": 3332
+    },
+    {
+      "name": "data/ontology-dl.ttl",
+      "sha256": "d29e7b81973f41480173fc275a8ba755fd21fbef662dd49f1c44b0703717caca",
+      "bytes": 117249
     }
   ]
 }

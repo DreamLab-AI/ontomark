@@ -1205,10 +1205,13 @@ ngm:abi-encoding a owl:Class ;
     vc:qualityScore "0.5"^^xsd:float ;
     vc:slug "abi-encoding" ;
     vc:sourceDomain "blockchain" .
-ngm:academic-conference a skos:Concept ;
+ngm:academic-conference a owl:Class ;
+    a skos:Concept ;
     rdfs:label "Academic Conference"@en .
 ngm:academy-software-foundation a skos:Concept ;
     rdfs:label "Academy Software Foundation"@en .
+ngm:access-control a owl:Class ;
+    rdfs:label "Access Control"@en .
 ngm:access-control-system a skos:Concept ;
     rdfs:label "Access Control System"@en .
 ngm:accessibility-standard a skos:Concept ;
@@ -1290,10 +1293,14 @@ ngm:admissibility a skos:Concept ;
     rdfs:label "Admissibility"@en .
 ngm:agent-card a skos:Concept ;
     rdfs:label "Agent Card"@en .
+ngm:agent-communication-protocol a owl:Class ;
+    rdfs:label "Agent Communication Protocol"@en .
 ngm:agent-frameworks a skos:Concept ;
     rdfs:label "Agent Frameworks"@en .
 ngm:agent-marketplace a skos:Concept ;
     rdfs:label "Agent Marketplace"@en .
+ngm:agent-to-agent-protocol a owl:Class ;
+    rdfs:label "Agent To Agent Protocol"@en .
 ngm:agentic-ai a skos:Concept ;
     rdfs:label "Agentic AI"@en .
 ngm:agentic-workflow a skos:Concept ;
@@ -1314,6 +1321,8 @@ ngm:ai-policy a skos:Concept ;
     rdfs:label "AI Policy"@en .
 ngm:ai-research a skos:Concept ;
     rdfs:label "AI Research"@en .
+ngm:ai-research-area a owl:Class ;
+    rdfs:label "AI Research Area"@en .
 ngm:alpha-blending a skos:Concept ;
     rdfs:label "Alpha Blending"@en .
 ngm:animation a skos:Concept ;
@@ -1326,6 +1335,8 @@ ngm:animation-state-machine a skos:Concept ;
     rdfs:label "Animation State Machine"@en .
 ngm:animation-system a skos:Concept ;
     rdfs:label "Animation System"@en .
+ngm:animation-technique a owl:Class ;
+    rdfs:label "Animation Technique"@en .
 ngm:anti-aliasing a skos:Concept ;
     rdfs:label "Anti Aliasing"@en .
 ngm:ar-registration a skos:Concept ;
@@ -1334,7 +1345,8 @@ ngm:artificial-intelligence a skos:Concept ;
     rdfs:label "Artificial Intelligence"@en .
 ngm:artificial-intelligence-operations a skos:Concept ;
     rdfs:label "Artificial Intelligence Operations"@en .
-ngm:asset-creation a skos:Concept ;
+ngm:asset-creation a owl:Class ;
+    a skos:Concept ;
     rdfs:label "Asset Creation"@en .
 ngm:asset-interoperability a skos:Concept ;
     rdfs:label "Asset Interoperability"@en .
@@ -1360,6 +1372,8 @@ ngm:autonomous-vehicle a skos:Concept ;
     rdfs:label "Autonomous Vehicle"@en .
 ngm:avatar a skos:Concept ;
     rdfs:label "Avatar"@en .
+ngm:bc-protocol-and-consensus a owl:Class ;
+    rdfs:label "Bc Protocol And Consensus"@en .
 ngm:beamforming a skos:Concept ;
     rdfs:label "Beamforming"@en .
 ngm:benchmark-standard a skos:Concept ;
@@ -1418,18 +1432,23 @@ ngm:cloud-native a skos:Concept ;
     rdfs:label "Cloud Native"@en .
 ngm:cloud-native-architecture a skos:Concept ;
     rdfs:label "Cloud Native Architecture"@en .
-ngm:computational-geometry a skos:Concept ;
+ngm:computational-geometry a owl:Class ;
+    a skos:Concept ;
     rdfs:label "Computational Geometry"@en .
 ngm:compute-shader a skos:Concept ;
     rdfs:label "Compute Shader"@en .
 ngm:computer-aided-design a skos:Concept ;
     rdfs:label "Computer Aided Design"@en .
-ngm:computer-graphics a skos:Concept ;
+ngm:computer-graphics a owl:Class ;
+    a skos:Concept ;
     rdfs:label "Computer Graphics"@en .
-ngm:computer-vision a skos:Concept ;
+ngm:computer-vision a owl:Class ;
+    a skos:Concept ;
     rdfs:label "Computer Vision"@en .
 ngm:consistency a skos:Concept ;
     rdfs:label "Consistency"@en .
+ngm:content-creation a owl:Class ;
+    rdfs:label "Content Creation"@en .
 ngm:contract-net-protocol a skos:Concept ;
     rdfs:label "Contract Net Protocol"@en .
 ngm:coordinate-system a skos:Concept ;
@@ -1450,11 +1469,13 @@ ngm:cvpr a skos:Concept ;
     rdfs:label "Cvpr"@en .
 ngm:d-star a skos:Concept ;
     rdfs:label "D Star"@en .
-ngm:data-analytics a skos:Concept ;
+ngm:data-analytics a owl:Class ;
+    a skos:Concept ;
     rdfs:label "Data Analytics"@en .
 ngm:data-compression a skos:Concept ;
     rdfs:label "Data Compression"@en .
-ngm:data-format-standard a skos:Concept ;
+ngm:data-format-standard a owl:Class ;
+    a skos:Concept ;
     rdfs:label "Data Format Standard"@en .
 ngm:data-integrity a skos:Concept ;
     rdfs:label "Data Integrity"@en .
@@ -1470,8 +1491,11 @@ ngm:database-systems a skos:Concept ;
     rdfs:label "Database Systems"@en .
 ngm:decentralised-finance a skos:Concept ;
     rdfs:label "Decentralised Finance"@en .
-ngm:decentralized-autonomous-organization a skos:Concept ;
+ngm:decentralized-autonomous-organization a owl:Class ;
+    a skos:Concept ;
     rdfs:label "Decentralized Autonomous Organization"@en .
+ngm:decentralized-exchange a owl:Class ;
+    rdfs:label "Decentralized Exchange"@en .
 ngm:deep-learning a skos:Concept ;
     rdfs:label "Deep Learning"@en .
 ngm:depth-buffer a skos:Concept ;
@@ -1490,7 +1514,8 @@ ngm:diffusion-model a skos:Concept ;
     rdfs:label "Diffusion Model"@en .
 ngm:digital-art a skos:Concept ;
     rdfs:label "Digital Art"@en .
-ngm:digital-asset a skos:Concept ;
+ngm:digital-asset a owl:Class ;
+    a skos:Concept ;
     rdfs:label "Digital Asset"@en .
 ngm:digital-asset-management a skos:Concept ;
     rdfs:label "Digital Asset Management"@en .
@@ -1516,6 +1541,8 @@ ngm:distributed-systems a skos:Concept ;
     rdfs:label "Distributed Systems"@en .
 ngm:distributed-team-collaboration a skos:Concept ;
     rdfs:label "Distributed Team Collaboration"@en .
+ngm:distributed-training a owl:Class ;
+    rdfs:label "Distributed Training"@en .
 ngm:double-blind-review a skos:Concept ;
     rdfs:label "Double Blind Review"@en .
 ngm:double-spending a skos:Concept ;
@@ -1592,7 +1619,8 @@ ngm:game-asset-generation a skos:Concept ;
     rdfs:label "Game Asset Generation"@en .
 ngm:game-development a skos:Concept ;
     rdfs:label "Game Development"@en .
-ngm:game-engine a skos:Concept ;
+ngm:game-engine a owl:Class ;
+    a skos:Concept ;
     rdfs:label "Game Engine"@en .
 ngm:game-theory a skos:Concept ;
     rdfs:label "Game Theory"@en .
@@ -1604,8 +1632,11 @@ ngm:gaze-tracking a skos:Concept ;
     rdfs:label "Gaze Tracking"@en .
 ngm:generative-adversarial-network a skos:Concept ;
     rdfs:label "Generative Adversarial Network"@en .
-ngm:generative-ai a skos:Concept ;
+ngm:generative-ai a owl:Class ;
+    a skos:Concept ;
     rdfs:label "Generative AI"@en .
+ngm:generative-model a owl:Class ;
+    rdfs:label "Generative Model"@en .
 ngm:geometry-processing a skos:Concept ;
     rdfs:label "Geometry Processing"@en .
 ngm:gesture-recognition a skos:Concept ;
@@ -1626,7 +1657,8 @@ ngm:gpu-compute a skos:Concept ;
     rdfs:label "Gpu Compute"@en .
 ngm:graph-representation a skos:Concept ;
     rdfs:label "Graph Representation"@en .
-ngm:graph-search a skos:Concept ;
+ngm:graph-search a owl:Class ;
+    a skos:Concept ;
     rdfs:label "Graph Search"@en .
 ngm:graph-theory a skos:Concept ;
     rdfs:label "Graph Theory"@en .
@@ -1672,6 +1704,8 @@ ngm:immersive-experience a skos:Concept ;
     rdfs:label "Immersive Experience"@en .
 ngm:immersive-experiences a skos:Concept ;
     rdfs:label "Immersive Experiences"@en .
+ngm:immersive-media a owl:Class ;
+    rdfs:label "Immersive Media"@en .
 ngm:implicit-neural-representation a skos:Concept ;
     rdfs:label "Implicit Neural Representation"@en .
 ngm:imu a skos:Concept ;
@@ -1680,8 +1714,13 @@ ngm:industrial-io-t a skos:Concept ;
     rdfs:label "Industrial Io T"@en .
 ngm:inference a skos:Concept ;
     rdfs:label "Inference"@en .
-ngm:informed-search a skos:Concept ;
+ngm:informed-search a owl:Class ;
+    a skos:Concept ;
     rdfs:label "Informed Search"@en .
+ngm:infra-network-and-comms a owl:Class ;
+    rdfs:label "Infra Network And Comms"@en .
+ngm:infra-software-engineering a owl:Class ;
+    rdfs:label "Infra Software Engineering"@en .
 ngm:inter-agent-communication a skos:Concept ;
     rdfs:label "Inter Agent Communication"@en .
 ngm:interaction-design a skos:Concept ;
@@ -1692,6 +1731,8 @@ ngm:internet-of-things a skos:Concept ;
     rdfs:label "Internet Of Things"@en .
 ngm:interoperability a skos:Concept ;
     rdfs:label "Interoperability"@en .
+ngm:interoperability-standard a owl:Class ;
+    rdfs:label "Interoperability Standard"@en .
 ngm:inverse-kinematics a skos:Concept ;
     rdfs:label "Inverse Kinematics"@en .
 ngm:io-t-infrastructure a skos:Concept ;
@@ -1726,7 +1767,8 @@ ngm:lidar a skos:Concept ;
     rdfs:label "Lidar"@en .
 ngm:lidar-scanning a skos:Concept ;
     rdfs:label "Lidar Scanning"@en .
-ngm:lightning-network a skos:Concept ;
+ngm:lightning-network a owl:Class ;
+    a skos:Concept ;
     rdfs:label "Lightning Network"@en .
 ngm:linear-algebra a skos:Concept ;
     rdfs:label "Linear Algebra"@en .
@@ -1836,7 +1878,8 @@ ngm:neural-radiance-field a skos:Concept ;
     rdfs:label "Neural Radiance Field"@en .
 ngm:neural-radiance-fields a skos:Concept ;
     rdfs:label "Neural Radiance Fields"@en .
-ngm:neural-rendering a skos:Concept ;
+ngm:neural-rendering a owl:Class ;
+    a skos:Concept ;
     rdfs:label "Neural Rendering"@en .
 ngm:non-custodial-wallet a skos:Concept ;
     rdfs:label "Non Custodial Wallet"@en .
@@ -1994,7 +2037,8 @@ ngm:responsible-ai a skos:Concept ;
     rdfs:label "Responsible AI"@en .
 ngm:reverse-engineering a skos:Concept ;
     rdfs:label "Reverse Engineering"@en .
-ngm:robo-perception a skos:Concept ;
+ngm:robo-perception a owl:Class ;
+    a skos:Concept ;
     rdfs:label "Robo Perception"@en .
 ngm:robotics a skos:Concept ;
     rdfs:label "Robotics"@en .
@@ -2002,8 +2046,17 @@ ngm:robotics-perception a skos:Concept ;
     rdfs:label "Robotics Perception"@en .
 ngm:rrt-algorithm a skos:Concept ;
     rdfs:label "Rrt Algorithm"@en .
-ngm:sc-content-and-assets a skos:Concept ;
+ngm:sc-content-and-assets a owl:Class ;
+    a skos:Concept ;
     rdfs:label "Sc Content And Assets"@en .
+ngm:sc-display-and-rendering a owl:Class ;
+    rdfs:label "Sc Display And Rendering"@en .
+ngm:sc-interaction a owl:Class ;
+    rdfs:label "Sc Interaction"@en .
+ngm:sc-platform-and-environment a owl:Class ;
+    rdfs:label "Sc Platform And Environment"@en .
+ngm:sc-standards-and-interop a owl:Class ;
+    rdfs:label "Sc Standards And Interop"@en .
 ngm:scalability a skos:Concept ;
     rdfs:label "Scalability"@en .
 ngm:scene-generation a skos:Concept ;
@@ -2012,12 +2065,16 @@ ngm:scene-graph a skos:Concept ;
     rdfs:label "Scene Graph"@en .
 ngm:scene-graph-format a skos:Concept ;
     rdfs:label "Scene Graph Format"@en .
+ngm:scene-representation a owl:Class ;
+    rdfs:label "Scene Representation"@en .
 ngm:scene-understanding a skos:Concept ;
     rdfs:label "Scene Understanding"@en .
 ngm:scientific-conference a skos:Concept ;
     rdfs:label "Scientific Conference"@en .
 ngm:score-distillation-sampling a skos:Concept ;
     rdfs:label "Score Distillation Sampling"@en .
+ngm:search-algorithm a owl:Class ;
+    rdfs:label "Search Algorithm"@en .
 ngm:selfish-mining a skos:Concept ;
     rdfs:label "Selfish Mining"@en .
 ngm:semantic-segmentation a skos:Concept ;
@@ -2044,7 +2101,8 @@ ngm:shader-pipeline a skos:Concept ;
     rdfs:label "Shader Pipeline"@en .
 ngm:shortest-path a skos:Concept ;
     rdfs:label "Shortest Path"@en .
-ngm:simultaneous-localisation-and-mapping a skos:Concept ;
+ngm:simultaneous-localisation-and-mapping a owl:Class ;
+    a skos:Concept ;
     rdfs:label "Simultaneous Localisation And Mapping"@en .
 ngm:skeletal-animation a skos:Concept ;
     rdfs:label "Skeletal Animation"@en .
@@ -2054,7 +2112,8 @@ ngm:skinning a skos:Concept ;
     rdfs:label "Skinning"@en .
 ngm:slam a skos:Concept ;
     rdfs:label "Slam"@en .
-ngm:smart-contract a skos:Concept ;
+ngm:smart-contract a owl:Class ;
+    a skos:Concept ;
     rdfs:label "Smart Contract"@en .
 ngm:software-defined-networking a skos:Concept ;
     rdfs:label "Software Defined Networking"@en .
@@ -2074,6 +2133,8 @@ ngm:splicing a skos:Concept ;
     rdfs:label "Splicing"@en .
 ngm:ssim-loss a skos:Concept ;
     rdfs:label "Ssim Loss"@en .
+ngm:standards-body a owl:Class ;
+    rdfs:label "Standards Body"@en .
 ngm:state-space a skos:Concept ;
     rdfs:label "State Space"@en .
 ngm:statistics a skos:Concept ;
@@ -2104,8 +2165,11 @@ ngm:tele-053-volumetric-video-conferencing a skos:Concept ;
     rdfs:label "Tele 053 Volumetric Video Conferencing"@en .
 ngm:tele-060-instant-ngp a skos:Concept ;
     rdfs:label "Tele 060 Instant Ngp"@en .
-ngm:telecommunications a skos:Concept ;
+ngm:telecommunications a owl:Class ;
+    a skos:Concept ;
     rdfs:label "Telecommunications"@en .
+ngm:telecommunications-infrastructure a owl:Class ;
+    rdfs:label "Telecommunications Infrastructure"@en .
 ngm:text-to-3-d a skos:Concept ;
     rdfs:label "Text To 3 D"@en .
 ngm:texture-atlas a skos:Concept ;
@@ -2126,7 +2190,8 @@ ngm:time-of-flight-sensor a skos:Concept ;
     rdfs:label "Time Of Flight Sensor"@en .
 ngm:topology a skos:Concept ;
     rdfs:label "Topology"@en .
-ngm:transaction a skos:Concept ;
+ngm:transaction a owl:Class ;
+    a skos:Concept ;
     rdfs:label "Transaction"@en .
 ngm:transaction-censorship a skos:Concept ;
     rdfs:label "Transaction Censorship"@en .
@@ -2268,7 +2333,7 @@ vc:utilises a owl:ObjectProperty ;
 <https://narrativegoldmine.com/ontology> dc:creator "Dr John O'Hare" ;
     a owl:Ontology ;
     rdfs:label "NarrativeGoldmine Ontology"@en ;
-    owl:versionIRI <https://narrativegoldmine.com/ontology/sha256-12-b4ff9705d14d> ;
+    owl:versionIRI <https://narrativegoldmine.com/ontology/sha256-12-1a32bc155df4> ;
     owl:versionInfo "3.1.0" .
 _:r1 a owl:Restriction ;
     owl:onProperty vc:requires ;
