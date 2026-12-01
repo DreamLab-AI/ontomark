@@ -8,13 +8,13 @@ activation_status: staged
 supersedes: []
 superseded_by: []
 amends: [ADR-OM-012]
-verified_commit: 0b2125af620ebe3d964967ab754b0500a951e320
+verified_commit: 5bfaaa698477c06cc4dc189d6280d27978d58eea
 verified_paths: [crates/ontomark-compile/src/input/vocabulary.rs, crates/ontomark-compile/src/input/time.rs, crates/ontomark-compile/src/input/principal.rs, crates/ontomark-compile/src/input/okf.rs, crates/ontomark-compile/src/check/v3, crates/ontomark-compile/src/check/validate.rs, crates/ontomark-compile/src/build/attribution.rs, crates/ontomark-compile/src/build/turtle.rs, crates/ontomark-compile/src/build/okf.rs, crates/ontomark-compile/src/build/page_api.rs, crates/ontomark-compile/src/build/redact.rs, crates/ontomark-compile/src/build/mod.rs, crates/ontomark-compile/src/ir/model.rs, crates/ontomark-compile/src/migrate, crates/ontomark-write, crates/ontomark-cli/src/main.rs, crates/ontomark-cli/src/memory_cmd.rs, crates/ontomark-cli/tests/vocab_v3.rs, crates/ontomark-cli/tests/vocab-v3-vault, crates/ontomark-cli/tests/conformance.rs, crates/ontomark-wasm/Cargo.toml, conformance/fixtures/estate-small.golden, conformance/temporal/vectors.json, conformance/temporal/vectors-v2.json, crates/ontomark-reason/tests/temporal_contract.rs]
 owner: jjohare
 review_trigger: the owner tags 0.10.0 or a consumer pins it; the Obsidian plugin is wired to ontomark-write; a vault other than visionGraph adopts vocabulary 3; VisionClaw adopts estate-temporal-v2 or the last consumer of v1 moves; memory-ontology changes an IRI used here
 repo: ontomark
 evidence_class: source+test
-acceptance_boundary: implemented on release/v3 and tagged v0.10.0 (the pin of visionGraph, ontomark-obsidian and agentbox), verified at 0b2125a with manifests at 0.13.0 (0.11.0 adds owl:Class declarations for page-less is-a parents, 0.12.0 the DEPENDENCY_CYCLE conflict, 0.13.0 withdraws data/ontology-dl.ttl; none changes vocabulary 3); visionGraph runs vocabulary 3; the Obsidian plugin is not wired to the write engine
+acceptance_boundary: implemented on release/v3 and tagged v0.10.0 (the pin of visionGraph, ontomark-obsidian and agentbox), verified at 5bfaaa6 with manifests at 0.14.0 (0.11.0 adds owl:Class declarations for page-less is-a parents, 0.12.0 the DEPENDENCY_CYCLE conflict, 0.13.0 withdraws data/ontology-dl.ttl; 0.14.0 adds the optional `working_private_store` vocabulary key, which lifts PRIVATE_UNSUPPORTED under `git`); visionGraph runs vocabulary 3; the Obsidian plugin is not wired to the write engine
 ---
 
 # ADR-OM-014 — Vocabulary 3 behind a version switch, one validated write path for the CLI, and estate-temporal-v2
@@ -188,8 +188,12 @@ leaves.
     `public: true`.
 - The publisher, redaction, SHACL, the link graph, migration planning and the
   projection all call it.
-- `visibility: private` is an error (`PRIVATE_UNSUPPORTED`) because no private
-  store exists yet (ADR-VG-012 §5).
+- `visibility: private` is an error (`PRIVATE_UNSUPPORTED`) unless the
+  vocabulary declares `working_private_store: git` (ADR-VG-012 §5 as amended
+  2026-12-01; 0.14.0). Under `git`, `private` is accepted and is the default for
+  created and adopted pages and the dispute rule's missing-key case, and `shared`
+  draws the warning `SHARED_IN_PRIVATE_STORE`. `pod` is declared but not yet
+  available, so `private` stays refused under it.
 - Under version 3 a working page must carry `page_resource`, `visibility` and
   `generated`, unless the vocabulary names other required keys. Journals are
   included.
@@ -343,8 +347,9 @@ Negative tests show the evaluator can fail (`the_check_can_fail`,
 
 **Harder or foreclosed.**
 
-- Under version 3 the legacy `human:` spelling, `visibility: private` and a
-  dangling source are errors, so a vault cannot carry them through.
+- Under version 3 the legacy `human:` spelling, `visibility: private` (in a
+  vault with no git private store) and a dangling source are errors, so a vault
+  cannot carry them through.
 - `ClassRecord` gains `v3: Option<Box<V3Facts>>`: a struct-literal consumer must
   add it.
 - Under version 3 every published page's `provenance.wasAttributedTo` becomes
