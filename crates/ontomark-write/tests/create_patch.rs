@@ -622,3 +622,33 @@ fn contributors_gain_one_entry_per_write_oldest_first() {
 fn refs_owned(p: &[(String, String)]) -> Vec<(String, String)> {
     p.to_vec()
 }
+
+/// ADR-VG-012 §5 as amended 2026-12-01: under `working_private_store: git`
+/// a created or adopted page defaults to `private`, and `private` is accepted.
+#[test]
+fn a_git_private_store_defaults_new_pages_to_private() {
+    let vocab = format!("{VOCAB_V3}working_private_store: git\n");
+    let e = engine_with(&vocab, true, &[], &[]);
+    let plan = e.create(&create_req("notes/Default", "Note")).unwrap();
+    let doc = Document::parse(&plan.writes[0].text);
+    assert_eq!(
+        doc.value("visibility").cloned(),
+        Some(Value::string("private"))
+    );
+    let mut r = create_req("notes/Explicit", "Note");
+    r.visibility = Some("private".into());
+    assert!(e.create(&r).is_ok());
+    let mut r = create_req("notes/Shared", "Note");
+    r.visibility = Some("shared".into());
+    assert!(e.create(&r).is_ok(), "shared stays writable");
+    // A pod store is declared but not available: private is still refused.
+    let pod = engine_with(
+        &format!("{VOCAB_V3}working_private_store: pod\n"),
+        true,
+        &[],
+        &[],
+    );
+    let mut r = create_req("notes/Pod", "Note");
+    r.visibility = Some("private".into());
+    assert_eq!(pod.create(&r).unwrap_err().code, code::INVALID_REQUEST);
+}

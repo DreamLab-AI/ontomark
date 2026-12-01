@@ -73,10 +73,11 @@ pub(crate) fn held(doc: &Document) -> Vec<Held> {
     }
 }
 
-fn visibility(page: &Page) -> String {
+/// `page`'s visibility, or the deployment default where none is written.
+fn visibility(page: &Page, default: &str) -> String {
     page.frontmatter
         .text("visibility")
-        .unwrap_or_else(|| "shared".to_owned())
+        .unwrap_or_else(|| default.to_owned())
 }
 
 impl Engine {
@@ -123,14 +124,16 @@ impl Engine {
                 format!("`{}` is {status}, not approved", target.id),
             ));
         }
-        if visibility(target) != visibility(draft) {
+        if visibility(target, self.vocab.default_visibility())
+            != visibility(draft, self.vocab.default_visibility())
+        {
             return Err(Refusal::new(
                 code::DISPUTE_TARGET,
                 format!(
                     "`{}` has visibility {} and the draft {}; a dispute needs the same visibility",
                     target.id,
-                    visibility(target),
-                    visibility(draft)
+                    visibility(target, self.vocab.default_visibility()),
+                    visibility(draft, self.vocab.default_visibility())
                 ),
             ));
         }

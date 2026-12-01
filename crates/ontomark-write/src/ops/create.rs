@@ -114,19 +114,23 @@ impl Engine {
                 ));
             }
         }
-        let visibility = req.visibility.as_deref().unwrap_or("shared");
+        let visibility = req
+            .visibility
+            .as_deref()
+            .unwrap_or_else(|| self.vocab.default_visibility());
         match visibility {
             "shared" | "public" => {}
+            "private" if self.vocab.private_supported() => {}
             "private" => {
                 return Err(Refusal::new(
                     code::INVALID_REQUEST,
-                    "`visibility: private` has no store yet (ADR-VG-012 section 5)",
+                    "`visibility: private` has no store in this deployment (declare `working_private_store: git`; ADR-VG-012 section 5)",
                 ))
             }
             other => {
                 return Err(Refusal::new(
                     code::INVALID_REQUEST,
-                    format!("`visibility` {other:?} is not shared or public"),
+                    format!("`visibility` {other:?} is not private, shared or public"),
                 ))
             }
         }

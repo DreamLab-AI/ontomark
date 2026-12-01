@@ -373,6 +373,22 @@ impl ScalarDef {
 /// output are exactly those of the v2 releases.
 pub const V3: u32 = 3;
 
+/// Where `visibility: private` working pages are stored (ADR-VG-012 §5 as
+/// amended 2026-12-01). A deployment declares it with the top-level
+/// `working_private_store` key of its `ontology/vocabulary.yaml`; a vocabulary
+/// without the key has no private store, so `private` stays refused and
+/// `shared` stays the default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PrivateStore {
+    /// The vault's own git repository, which must itself be private: a
+    /// single-principal estate whose agents are the principal's instruments.
+    Git,
+    /// The principal's Solid pod under WAC. Declared for the multi-principal
+    /// product; not yet available, so `private` is still refused under it.
+    Pod,
+}
+
 /// Per-type rules for a `working/` page type, from the map form of
 /// `working_types` (version 3).
 ///
@@ -445,6 +461,10 @@ pub struct Vocabulary {
     /// A stable identifier for this vocabulary revision.
     #[serde(default)]
     pub vocabulary_id: Option<String>,
+    /// Where private working pages live (ADR-VG-012 §5 as amended
+    /// 2026-12-01). `None`: no private store, so `private` is refused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub working_private_store: Option<PrivateStore>,
     /// IRI namespace for class `resource` values.
     #[serde(default = "default_namespace")]
     pub namespace: String,
@@ -572,6 +592,24 @@ impl Vocabulary {
     #[must_use]
     pub fn is_v3(&self) -> bool {
         self.version >= V3
+    }
+
+    /// `true` when this deployment has a store that holds `visibility:
+    /// private` pages today: only [`PrivateStore::Git`] does.
+    #[must_use]
+    pub fn private_supported(&self) -> bool {
+        self.working_private_store == Some(PrivateStore::Git)
+    }
+
+    /// The `visibility` a working page gets when none is written: `private`
+    /// where a private store exists, else `shared` (ADR-VG-012 §5).
+    #[must_use]
+    pub fn default_visibility(&self) -> &'static str {
+        if self.private_supported() {
+            "private"
+        } else {
+            "shared"
+        }
     }
 
     /// The rules for working type `name`, with the built-in memory kinds

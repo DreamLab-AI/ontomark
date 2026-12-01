@@ -74,7 +74,7 @@ impl Engine {
             added.push("page_resource".to_owned());
         }
         if !has("visibility") {
-            edit.set("visibility", Value::string("shared"));
+            edit.set("visibility", Value::string(self.vocab.default_visibility()));
             added.push("visibility".to_owned());
         }
         if !has("generated") {

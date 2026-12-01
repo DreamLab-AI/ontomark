@@ -5,7 +5,8 @@
 //! |---|---|---|
 //! | `MISSING_WORKING_KEY` | error | a working page without a value for a key `working_required` (default `page_resource`, `visibility`, `generated`) or its type's `required` asks for |
 //! | `INVALID_VISIBILITY` | error | `visibility` outside `private`, `shared`, `public` |
-//! | `PRIVATE_UNSUPPORTED` | error | `visibility: private`, which has no store yet (ADR-VG-012 §5) |
+//! | `PRIVATE_UNSUPPORTED` | error | `visibility: private` where the vocabulary declares no `working_private_store: git` (ADR-VG-012 §5) |
+//! | `SHARED_IN_PRIVATE_STORE` | warning | `visibility: shared` in a vault with a git private store, where `shared` (other principals) has no store yet (ADR-VG-012 §5 as amended 2026-12-01) |
 //! | `INVALID_PAGE_RESOURCE` | error | `page_resource` not of the form `urn:visionflow:page:<id>` |
 //! | `DUPLICATE_PAGE_RESOURCE` | error | two working pages minted the same `page_resource` |
 //! | `MEMORY_STATUS` | error | a memory page without `status`, or outside its set |
@@ -183,11 +184,18 @@ pub(crate) fn check_page(report: &mut Report, page: &Page, vocab: &Vocabulary, c
 
     if let Some(v) = fm.get("visibility") {
         match v.as_str() {
+            Some("private") if vocab.private_supported() => {}
             Some("private") => report.push(
                 path,
                 Severity::Error,
                 "PRIVATE_UNSUPPORTED",
-                "`visibility: private` has no store yet; no page may be marked private (ADR-VG-012 §5)",
+                "`visibility: private` has no store in this deployment; declare `working_private_store: git` in ontology/vocabulary.yaml for a private git vault, or use `shared` (ADR-VG-012 §5)",
+            ),
+            Some("shared") if vocab.private_supported() => report.push(
+                path,
+                Severity::Warning,
+                "SHARED_IN_PRIVATE_STORE",
+                "`shared` means shared with other principals, which has no store yet; in a private git vault, the principal and their agents is `private` (ADR-VG-012 §5 as amended 2026-12-01)",
             ),
             Some(s) if VISIBILITIES.contains(&s) => {}
             _ => err(
@@ -297,7 +305,7 @@ fn review_state(report: &mut Report, page: &Page, vocab: &Vocabulary, ctx: &Cont
         let visibility = page
             .frontmatter
             .text("visibility")
-            .unwrap_or_else(|| "shared".into());
+            .unwrap_or_else(|| vocab.default_visibility().into());
         let mut seen = HashSet::new();
         // ADR-VG-013 section 3 writes each dispute as `{page, detected,
         // reason}`; a bare reference is read too.
@@ -316,7 +324,7 @@ fn review_state(report: &mut Report, page: &Page, vocab: &Vocabulary, ctx: &Cont
                     && t.page
                         .frontmatter
                         .text("visibility")
-                        .unwrap_or_else(|| "shared".into())
+                        .unwrap_or_else(|| vocab.default_visibility().into())
                         == visibility
             });
             let first = target.map_or_else(|| reference.to_owned(), |t| t.page.id.clone());
@@ -494,6 +502,45 @@ mod tests {
             "{:?}",
             codes(&private)
         );
+    }
+
+    /// ADR-VG-012 §5 as amended 2026-12-01: a vocabulary that declares
+    /// `working_private_store: git` accepts `private`, warns on `shared`, and
+    /// a `pod` declaration (not yet available) still refuses `private`.
+    #[test]
+    fn a_git_private_store_accepts_private_and_warns_on_shared() {
+        let page = |v: &str| {
+            head("Note", "draft", "").replace("visibility: shared", &format!("visibility: {v}"))
+        };
+        let git = vocab(3, "working_private_store: git\n");
+        let private = run(&[("N", &page("private"))], VaultKind::Working, &git);
+        assert!(
+            !has(&private, "PRIVATE_UNSUPPORTED"),
+            "{:?}",
+            codes(&private)
+        );
+        assert!(private.errors().is_empty(), "{:?}", codes(&private));
+        let shared = run(&[("N", &page("shared"))], VaultKind::Working, &git);
+        assert!(has(&shared, "SHARED_IN_PRIVATE_STORE"));
+        assert!(
+            !shared
+                .errors()
+                .iter()
+                .any(|i| i.code == "SHARED_IN_PRIVATE_STORE"),
+            "a warning, never an error"
+        );
+        let public = run(&[("N", &page("public"))], VaultKind::Working, &git);
+        assert!(!has(&public, "SHARED_IN_PRIVATE_STORE"));
+        let pod = vocab(3, "working_private_store: pod\n");
+        assert!(has(
+            &run(&[("N", &page("private"))], VaultKind::Working, &pod),
+            "PRIVATE_UNSUPPORTED"
+        ));
+        // Without a store, `shared` stays the quiet default.
+        assert!(!has(
+            &w(&[("N", &page("shared"))]),
+            "SHARED_IN_PRIVATE_STORE"
+        ));
     }
 
     /// Ruling 8: a journal is held to the same required working keys as a page.
