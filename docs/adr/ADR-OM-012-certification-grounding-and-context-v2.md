@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: c49aa60164813bf6890f6306537c511957f23400
+verified_commit: d5260ec8e74c328f9bb5699f4b40242ee5a2eaff
 verified_paths: [crates/ontomark-ingest/src/certification.rs, crates/ontomark-ingest/src/accept.rs, crates/ontomark-ingest/src/judge.rs, crates/ontomark-ingest/src/coverage.rs, crates/ontomark-ingest/tests/certification.rs, crates/ontomark-ingest/tests/coverage.rs, crates/ontomark-cli/src/ground_cmd.rs, crates/ontomark-cli/tests/conformance.rs, crates/ontomark-compile/src/input/okf.rs, crates/ontomark-compile/src/ir/model.rs, crates/ontomark-compile/src/build/page_api.rs, crates/ontomark-compile/src/build/okf.rs, crates/ontomark-compile/src/build/mod.rs, crates/ontomark-compile/src/write/edit.rs, conformance/fixtures/estate-small.golden/MANIFEST, crates/ontomark-compile/src/build/attribution.rs, crates/ontomark-parse/src/certification.rs, crates/ontomark-cli/src/ingest_cmd.rs, crates/ontomark-compile/src/ir/projection.rs, crates/ontomark-ingest/src/lib.rs, crates/ontomark-compile/src/check/v3/stamps.rs, crates/ontomark-write/src/actor.rs]
 owner: jjohare
 review_trigger: the first `verified` stamp written with `keys`; a release that the visionGraph publisher pins; a second actor kind admitted as human; a page API consumer that cannot take the added `certification` field
@@ -277,9 +277,9 @@ head that carries this addendum, and `verified_commit` below it is that head.
 
 ## Re-verification — 2026-12-04
 
-Re-checked at `c49aa60164813bf6890f6306537c511957f23400` (0.15.0). `build/okf.rs`,
+Re-checked at `d5260ec8e74c328f9bb5699f4b40242ee5a2eaff` (0.15.0). `build/okf.rs`,
 `build/page_api.rs` and `build/mod.rs` changed only for the vocabulary 3
-context: `context_v4` became `context_v5` with the memory-ontology w3id IRIs
+context: `context_v4` became `context_v5` mapping the time keys to the estate's own `vc:` terms
 (ADR-OM-014, amendment of 2026-12-04). Contexts v1 to v3 and the closed v2
 context of this record keep their bytes: a full build of the live visionGraph
 tree with 0.14.0 and 0.15.0 differs in none of them.
