@@ -272,7 +272,13 @@ ontomark's CI, which carries no Jena. A fixture that conforms proves nothing if
 no node is targeted, so the check was also run against three damaged copies, each
 of which fails with the shape's own message: a closure with no `temporal:closes`,
 a closure carrying `rdf:subject`, and a valid-time closure with no
-`temporal:validFrom`. The test in `temporal_contract.rs` also reads the fixture
+`temporal:validFrom`. Upstream's reference query `tests/vectors/held.rq` was also run over the
+fixture (with `memory:kind memory:Belief` added to the versions, which that
+query requires, and a few `vec:Case` nodes): the corrected version `v6` is not
+reported as held at any cut that sees the correction `c2` and is held at a cut
+before it, and the replacement `v7` is held. With `c2`'s `temporal:validFrom`
+removed, the query reports `v6` as held again, which is why a recorded-time-only
+closure repeats the version's `validFrom`. The test in `temporal_contract.rs` also reads the fixture
 and checks that its versions are the records with an `rdf:subject`, that its
 closures' clocks, `validFrom` and `recordedFrom` follow the table above for the
 vectors they render, and that counting versions by `temporal:validFrom` would
