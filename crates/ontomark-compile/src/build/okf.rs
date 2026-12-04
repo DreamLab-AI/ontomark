@@ -193,14 +193,18 @@ pub fn context_v3(profile: &Profile, vocab: &Vocabulary) -> Value {
     context
 }
 
-/// The version 4 context (vocabulary 3, ADR-VG-010 §8): version 3's terms plus
-/// the page API's time and recall keys. Written by `build` only for a
-/// vocabulary of version 3 or later.
+/// The version 5 context (vocabulary 3, ADR-VG-010 §8, ADR-OM-014 amendment of
+/// 2026-12-04): version 3's terms plus the page API's time and recall keys.
+/// Written by `build` only for a vocabulary of version 3 or later.
 ///
 /// `validFrom` and `validUntil` are memory-ontology's `temporal:` terms
-/// (CC BY 4.0, `http://nova.dev/temporal#`), `xsd:dateTimeStamp`.
+/// (CC BY 4.0, `https://w3id.org/agent-memory/temporal#`),
+/// `xsd:dateTimeStamp`. Version 4 carried the same keys under memory-ontology's
+/// earlier placeholder namespace (ADR-OM-014 records it); it is no longer built, because no
+/// vocabulary 3 build cites it and a versioned context may not change its
+/// bytes. Version 5 is its replacement, not an edit of it.
 #[must_use]
-pub fn context_v4(profile: &Profile, vocab: &Vocabulary) -> Value {
+pub fn context_v5(profile: &Profile, vocab: &Vocabulary) -> Value {
     let mut context = context_v3(profile, vocab);
     let vc = &profile.iris.vocabulary_prefix;
     context["@context"]["temporal"] = json!(crate::build::turtle::TEMPORAL);

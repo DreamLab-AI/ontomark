@@ -9,9 +9,9 @@ supersedes: []
 superseded_by: []
 amends: [ADR-OM-012]
 verified_commit: 5bfaaa698477c06cc4dc189d6280d27978d58eea
-verified_paths: [crates/ontomark-compile/src/input/vocabulary.rs, crates/ontomark-compile/src/input/time.rs, crates/ontomark-compile/src/input/principal.rs, crates/ontomark-compile/src/input/okf.rs, crates/ontomark-compile/src/check/v3, crates/ontomark-compile/src/check/validate.rs, crates/ontomark-compile/src/build/attribution.rs, crates/ontomark-compile/src/build/turtle.rs, crates/ontomark-compile/src/build/okf.rs, crates/ontomark-compile/src/build/page_api.rs, crates/ontomark-compile/src/build/redact.rs, crates/ontomark-compile/src/build/mod.rs, crates/ontomark-compile/src/ir/model.rs, crates/ontomark-compile/src/migrate, crates/ontomark-write, crates/ontomark-cli/src/main.rs, crates/ontomark-cli/src/memory_cmd.rs, crates/ontomark-cli/tests/vocab_v3.rs, crates/ontomark-cli/tests/vocab-v3-vault, crates/ontomark-cli/tests/conformance.rs, crates/ontomark-wasm/Cargo.toml, conformance/fixtures/estate-small.golden, conformance/temporal/vectors.json, conformance/temporal/vectors-v2.json, crates/ontomark-reason/tests/temporal_contract.rs]
+verified_paths: [crates/ontomark-compile/src/input/vocabulary.rs, crates/ontomark-compile/src/input/time.rs, crates/ontomark-compile/src/input/principal.rs, crates/ontomark-compile/src/input/okf.rs, crates/ontomark-compile/src/check/v3, crates/ontomark-compile/src/check/validate.rs, crates/ontomark-compile/src/build/attribution.rs, crates/ontomark-compile/src/build/turtle.rs, crates/ontomark-compile/src/build/okf.rs, crates/ontomark-compile/src/build/page_api.rs, crates/ontomark-compile/src/build/redact.rs, crates/ontomark-compile/src/build/mod.rs, crates/ontomark-compile/src/ir/model.rs, crates/ontomark-compile/src/migrate, crates/ontomark-write, crates/ontomark-cli/src/main.rs, crates/ontomark-cli/src/memory_cmd.rs, crates/ontomark-cli/tests/vocab_v3.rs, crates/ontomark-cli/tests/vocab-v3-vault, crates/ontomark-cli/tests/conformance.rs, crates/ontomark-wasm/Cargo.toml, conformance/fixtures/estate-small.golden, conformance/temporal/vectors-v3.json, conformance/temporal/fixture-v3.ttl, conformance/temporal/README.md, crates/ontomark-reason/tests/temporal_contract.rs, NOTICE]
 owner: jjohare
-review_trigger: the owner tags 0.10.0 or a consumer pins it; the Obsidian plugin is wired to ontomark-write; a vault other than visionGraph adopts vocabulary 3; VisionClaw adopts estate-temporal-v2 or the last consumer of v1 moves; memory-ontology changes an IRI used here
+review_trigger: the owner tags 0.10.0 or a consumer pins it; the Obsidian plugin is wired to ontomark-write; a vault other than visionGraph adopts vocabulary 3; VisionClaw vendors vectors-v3.json; memory-ontology changes a term or IRI used here after v0.4.0
 repo: ontomark
 evidence_class: source+test
 acceptance_boundary: implemented on release/v3 and tagged v0.10.0 (the pin of visionGraph, ontomark-obsidian and agentbox), verified at 5bfaaa6 with manifests at 0.14.0 (0.11.0 adds owl:Class declarations for page-less is-a parents, 0.12.0 the DEPENDENCY_CYCLE conflict, 0.13.0 withdraws data/ontology-dl.ttl; 0.14.0 adds the optional `working_private_store` vocabulary key, which lifts PRIVATE_UNSUPPORTED under `git`); visionGraph runs vocabulary 3; the Obsidian plugin is not wired to the write engine
@@ -219,12 +219,12 @@ The terms emitted:
   `rdf:Statement` records, never into the ontology the reasoner reads
   (`build/mod.rs:936-948`, `build/turtle.rs:1104`). The file is always written
   under version 3, as a prologue only when no page has a closed statement.
-- **`context/v4.jsonld` and `ns/v4.jsonld`:** written under version 3 only
+- **`context/v4.jsonld` and `ns/v4.jsonld`:** *(amended 2026-12-04: these are no longer built; the context is `context/v5.jsonld` and `ns/v5.jsonld`, see "Amendment" below)* written under version 3 only
   (`build/okf.rs:203`, `build/mod.rs:1019-1025`). They map the `api/v3/pages`
   keys `validFrom`, `validUntil`, `recallable`, `sources` and `provenance.via`.
   For a version 2 vocabulary, contexts v1 to v3 keep their bytes.
 
-The two clock concepts `memory:ValidTime` and `memory:RecordedTime` are not
+*(Amended 2026-12-04: the clock concepts are `temporal:ValidTime` and `temporal:RecordedTime`, and conformance to memory-ontology's shapes is now claimed for the contract's data; see "Amendment" below.)* The two clock concepts `memory:ValidTime` and `memory:RecordedTime` are not
 emitted by the compiler. They appear by IRI only in the temporal contract
 (§9). `NOTICE` credits the memory-ontology terms under CC BY 4.0 and states
 that no text or axioms are copied. No conformance to memory-ontology's shapes is
@@ -299,6 +299,8 @@ output does.
   therefore still bypass the engine's stamps and validation.
 
 ### 9. estate-temporal-v2 in `conformance/temporal/`
+
+*(Amended 2026-12-04: the contract is now `estate-temporal-v3`, the same rule and vectors with the memory-ontology binding, in `vectors-v3.json`; `vectors.json` and `vectors-v2.json` are deleted. The terms below are v2's and are kept as the record of what was decided on 2026-11-25.)*
 
 `vectors-v2.json` holds 17 versions, 12 closures and 41 cases; its first 9 cases
 and 3 versions are v1's, verbatim. The README defines:
@@ -388,7 +390,7 @@ Negative tests show the evaluator can fail (`the_check_can_fail`,
   (`CANONICAL_PRINCIPAL`), and reads its context at fixed visionGraph paths
   before the layout check (ADR-OM-011 re-verification).
 - Episode `merged` and `renamed` curation is not offered by the engine.
-- VisionClaw's adoption of estate-temporal-v2 is pending, so `vectors.json`
+- *(Resolved 2026-12-04: v1 and v2 are deleted once VisionClaw vendors `vectors-v3.json`; see "Amendment".)* VisionClaw's adoption of estate-temporal-v2 is pending, so `vectors.json`
   cannot yet be deleted.
 
 **Revisit if:**
@@ -400,18 +402,64 @@ Negative tests show the evaluator can fail (`the_check_can_fail`,
 - memory-ontology changes an IRI;
 - VisionClaw moves to v2.
 
-### Pending upstream move of the memory-ontology IRIs (noted 2026-11-26)
+### Amendment — 2026-12-04: the memory-ontology IRIs moved (0.15.0)
 
-The `temporal:` and `memory:` IRIs used in emission and in the temporal
-contract are under `http://nova.dev/`. memory-ontology's author has said that
-namespace is a placeholder he does not own, and that he will register one under
-w3id.org. His open change (eljeffeg/memory-ontology#5, not merged as of this
-note) also moves the two clock concepts from `memory:` to `temporal:`, makes a
-closing record the source of an end, and accepts classic reification in its
-shapes. When the namespace is registered, the IRIs in emission, in
-`context/v4.jsonld` and in `conformance/temporal/README.md` change together, in
-one release. Until then they stay as they are, and nothing published under them
-resolves.
+The pending move noted on 2026-11-26 has happened, and this section replaces
+that note. As first written it said the `temporal:` and `memory:` IRIs were
+under the placeholder `http://nova.dev/`, which memory-ontology's author does
+not own, and that his open change (eljeffeg/memory-ontology#5) would register a
+namespace at w3id.org, move the two clock concepts from `memory:` to
+`temporal:`, make a closing record the source of an end, and accept classic
+reification in its shapes.
+
+**What upstream did.** PR #5 was merged on 2026-11-27, the day after our comment
+on it asked for a domain record that ends with nothing replacing it. Release
+`v0.4.0` (commit `f548c91`; its `temporal.ttl` still reads `owl:versionInfo
+"0.3.0"`) has the namespace `https://w3id.org/agent-memory/`, the clocks
+`temporal:ValidTime` and `temporal:RecordedTime`, `temporal:closes` and
+`temporal:supersedes` on any `temporal:TemporalAssertion`, and
+`temporal:Closure`: a closing record that reifies no triple and, when it closes
+valid time, ends the statement at its own `temporal:validFrom`. Its shapes
+accept classic `rdf:subject`/`rdf:predicate`/`rdf:object` reification. Our
+bitemporal cases were merged as its PR #6.
+
+**What changed here (0.15.0):**
+
+- *Emission, vocabulary 3 only.* The `temporal:` namespace constant is
+  `https://w3id.org/agent-memory/temporal#`. Vocabulary 2 output is
+  byte-identical to 0.14.0. The terms emitted are still `temporal:validFrom`
+  and `temporal:validUntil`, on a page's class, on `owl:Axiom` annotations of
+  open statements, and on the `rdf:Statement` records of `data/history.ttl`.
+  Upstream defines both with domain `temporal:TemporalAssertion` as datatype
+  properties; ontomark uses them on classes, axioms and untyped statements and
+  declares them `owl:AnnotationProperty`. That use is outside the stated
+  domain and is not conformant to the shapes: the published ontology file is a
+  static projection, not a record store. It is unchanged here, and the contract
+  below is where conformance is claimed.
+- *Context.* `context/v4.jsonld` published the old IRIs and cannot change its
+  bytes, so version 5 (`context/v5.jsonld`, `ns/v5.jsonld`) carries the new ones
+  and is the only context a version 3 vocabulary builds. Version 4 is no longer
+  built: nothing in this repository reads it after the move, and keeping it
+  would keep the placeholder IRI in code. A document that cites it can no
+  longer dereference it once the site is redeployed. `m0002` writes v5 into a
+  migrated vocabulary.
+- *Contract `estate-temporal-v3`.* The v2 rule, versions, closures, cases and
+  answers, unchanged; the binding is memory-ontology's. A version is a
+  `temporal:TemporalAssertion` with classic reification. A closure is a
+  `temporal:Closure` that names the version it ends with `temporal:supersedes`
+  and the clock with `temporal:closes`, carries its end as its own
+  `temporal:validFrom` and its recorded time as `temporal:recordedFrom`. The
+  retired terms are `dl:Closure`, `dl:closesVersion`, `dl:closes`,
+  `dl:validUntil` and every `http://nova.dev/` IRI; `dl:reason` stays. Ids do
+  not change, because the hash inputs are the short clock names and no IRI of
+  either namespace.
+- *Conformance.* The README now claims conformance to upstream's temporal
+  shapes at `v0.4.0` for data written this way, shown by
+  `conformance/temporal/fixture-v3.ttl` validated with Jena's `shacl`, with three
+  damaged copies failing as they should. The check is manual and not in CI.
+- *Files.* `vectors-v3.json` replaces `vectors.json` and `vectors-v2.json`,
+  which are deleted. Its pin is in the README and in
+  `temporal_contract.rs::pin_matches_file_and_readme`.
 
 ## Rejected alternatives
 
@@ -462,3 +510,23 @@ Evidence from the implementers that this record relies on but did not re-run
 - A trial migration of a copy of visionGraph: 0 errors after apply, and a
   second plan with 0 changes.
 - The real-vault lossless walk: 11,658 pages, 0 lossy.
+
+### Re-verification — 2026-12-04 (0.15.0, the IRI move)
+
+With `CARGO_TARGET_DIR=wt/.target-move-ontomark`: `cargo fmt --all -- --check`,
+`cargo clippy --workspace --all-targets -- -D warnings` and
+`RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps` are clean;
+`cargo test --workspace` gave 1,378 passed, 0 failed and 9 ignored; both wasm32
+release builds and the two `ontomark-compile` feature runs CI makes pass.
+`temporal_contract` pins `vectors-v3.json` and checks that v1 and v2 are gone.
+The conformance fixture validates against upstream's shapes at v0.4.0 with Jena
+`shacl` (`sh:conforms true`), and three damaged copies fail with the shapes'
+own messages. On the live visionGraph tree, `validate --vault all`,
+`conflicts --vault knowledge` and `repair bodies --vault all --check` give
+byte-identical output from the 0.14.0 and 0.15.0 builds. A full build of that
+vault with both differs in six files: the two generation files, the two index
+files that carry a timestamp, `data/ontology-inferred.ttl` (a timestamp),
+and `data/ontology.ttl` (the two declarations of `temporal:validFrom` and
+`validUntil` and the ontology digest that follows from them); `context/v4.jsonld`
+and `ns/v4.jsonld` are replaced by `context/v5.jsonld` and `ns/v5.jsonld`,
+whose only other difference is the `temporal` line.

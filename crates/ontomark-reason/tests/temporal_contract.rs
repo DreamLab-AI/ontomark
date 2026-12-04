@@ -1,13 +1,14 @@
 //! The estate temporal contract, executed (`conformance/temporal/`).
 //!
-//! Loads both vector files, checks their SHA-256 pins (and that the README
-//! quotes the same pins), validates the closure records, and asserts every
-//! case against a deliberately plain reference evaluator of the v2 state rule.
+//! Loads the vector file, checks its SHA-256 pin (and that the README quotes
+//! the same pin), validates the closure records, and asserts every case
+//! against a deliberately plain reference evaluator of the state rule
+//! (`estate-temporal-v3`: the v2 rule with the memory-ontology RDF binding).
 //! The evaluator is not a port of any consumer's SPARQL: it applies the rule
 //! one clause at a time to each version in turn.
 //!
 //! A negative test shows the check can fail: the v1 rule, and a rule with a
-//! mistaken boundary, both disagree with the v2 vectors.
+//! mistaken boundary, both disagree with the vectors.
 //!
 //! Timestamps in the vectors are canonical UTC (`YYYY-MM-DDTHH:MM:SSZ`), so
 //! comparing them as strings orders them in time; the loader checks the shape.
@@ -17,8 +18,8 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-const V1_SHA256: &str = "6973aeef35e538412375dd6e4a9d9539f12f88fa7513d237371098da3bc46f75";
-const V2_SHA256: &str = "334425f34523d63224fff92cde1c4268c18cdb989b479c731d271516c905a873";
+const V3_SHA256: &str = "192d71dc4eb3c14738cda78f934659af60954288923545d209387daa3c601ef3";
+const VECTORS: &str = "vectors-v3.json";
 
 fn dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../conformance/temporal")
@@ -339,57 +340,66 @@ fn failing(doc: &Doc, eval: impl Fn(&str, Option<&str>) -> BTreeSet<String>) -> 
 }
 
 #[test]
-fn pins_match_files_and_readme() {
+fn pin_matches_file_and_readme() {
     assert_eq!(
-        sha256_hex(&read("vectors.json")),
-        V1_SHA256,
-        "v1 file changed"
-    );
-    assert_eq!(
-        sha256_hex(&read("vectors-v2.json")),
-        V2_SHA256,
-        "v2 file changed: bump the pin here and in the README, and every consumer"
+        sha256_hex(&read(VECTORS)),
+        V3_SHA256,
+        "the vector file changed: bump the pin here and in the README, and every consumer"
     );
     let readme = read("README.md");
-    for pin in [V1_SHA256, V2_SHA256] {
-        assert!(readme.contains(pin), "README does not quote pin {pin}");
-    }
+    assert!(
+        readme.contains(&format!("{V3_SHA256}  {VECTORS}")),
+        "README does not quote the pin"
+    );
 }
 
 #[test]
-fn v2_vectors_hold() {
-    let doc = load("vectors-v2.json");
+fn superseded_vector_files_are_gone_and_the_readme_names_no_retired_term() {
+    for name in ["vectors.json", "vectors-v2.json"] {
+        assert!(
+            !dir().join(name).exists(),
+            "{name} was superseded and must not be kept"
+        );
+    }
+    let readme = read("README.md");
+    let retired_namespace = concat!("nova", ".dev");
+    for retired in [
+        retired_namespace,
+        "dl:Closure",
+        "dl:closesVersion",
+        "dl:closes",
+        "dl:validUntil",
+        "memory:ValidTime",
+        "memory:RecordedTime",
+    ] {
+        // The README may name a retired term only in the sentence that
+        // retires it; it must never use one in a table of current terms.
+        for line in readme.lines().filter(|l| l.starts_with('|')) {
+            assert!(!line.contains(retired), "table row uses {retired}: {line}");
+        }
+    }
+    let doc: Value = serde_json::from_str(&read(VECTORS)).unwrap();
+    assert_eq!(doc["contract"], "estate-temporal-v3");
+    assert!(!read(VECTORS).contains(retired_namespace));
+}
+
+#[test]
+fn vectors_hold() {
+    let doc = load(VECTORS);
+    assert_eq!(doc.versions.len(), 17);
+    assert_eq!(
+        doc.closures.len(),
+        12 + 1,
+        "12 closures plus 1 inline validTo"
+    );
     assert!(doc.cases.len() >= 41);
     let bad = failing(&doc, |t, r| state(&doc, t, r));
     assert!(bad.is_empty(), "cases failing: {bad:#?}");
 }
 
 #[test]
-fn v1_vectors_hold_under_both_rules() {
-    let doc = load("vectors.json");
-    assert_eq!(doc.cases.len(), 9);
-    assert!(failing(&doc, |t, r| mutant_state(&doc, t, r, &Mutant::V1)).is_empty());
-    assert!(failing(&doc, |t, r| state(&doc, t, r)).is_empty());
-}
-
-#[test]
-fn v2_keeps_the_v1_versions_and_cases_unchanged() {
-    let v1: Value = serde_json::from_str(&read("vectors.json")).unwrap();
-    let v2: Value = serde_json::from_str(&read("vectors-v2.json")).unwrap();
-    assert_eq!(v2["contract"], "estate-temporal-v2");
-    assert_eq!(
-        v1["versions"].as_array().unwrap()[..],
-        v2["versions"].as_array().unwrap()[..3]
-    );
-    assert_eq!(
-        v1["cases"].as_array().unwrap()[..],
-        v2["cases"].as_array().unwrap()[..9]
-    );
-}
-
-#[test]
 fn the_check_can_fail() {
-    let doc = load("vectors-v2.json");
+    let doc = load(VECTORS);
     // The v1 rule applied to a v2 case: the backdated close was recorded after
     // this cut, so the old version is still believed; v1 ends it regardless.
     let name = "knowledge cut before the backdated close was recorded still sees the old version";
@@ -455,7 +465,7 @@ const END_LAST: &str = "reported end is the earliest validUntil, not the last-re
 
 #[test]
 fn the_added_vectors_kill_the_wrong_readings() {
-    let doc = load("vectors-v2.json");
+    let doc = load(VECTORS);
     assert!(failing(&doc, |t, r| state(&doc, t, r)).is_empty());
     for (name, _) in [
         (OVERLAP, ()),
@@ -500,7 +510,7 @@ fn the_added_vectors_kill_the_wrong_readings() {
 /// reported. This test proves it over every instant the vectors mention.
 #[test]
 fn a_both_clocks_closure_is_observably_a_recorded_close() {
-    let doc = load("vectors-v2.json");
+    let doc = load(VECTORS);
     let mut instants: BTreeSet<String> = BTreeSet::new();
     for v in &doc.versions {
         instants.insert(v.valid_from.clone());

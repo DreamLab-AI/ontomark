@@ -40,9 +40,11 @@ const RDFS: &str = "http://www.w3.org/2000/01/rdf-schema#";
 const XSD: &str = "http://www.w3.org/2001/XMLSchema#";
 const SKOS: &str = "http://www.w3.org/2004/02/skos/core#";
 const DCTERMS: &str = "http://purl.org/dc/terms/";
-/// memory-ontology's `temporal` namespace (CC BY 4.0): the start and end of a
-/// page's valid time on the published class (ADR-VG-010 §7).
-pub const TEMPORAL: &str = "http://nova.dev/temporal#";
+/// memory-ontology's `temporal` namespace (CC BY 4.0), as registered at
+/// w3id.org and released at tag v0.4.0: the start and end of a page's valid
+/// time on the published class (ADR-VG-010 §7). The IRIs of every term used
+/// are in that release's `ontologies/temporal.ttl`; see ADR-OM-014 §6.
+pub const TEMPORAL: &str = "https://w3id.org/agent-memory/temporal#";
 
 /// An RDF object term.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -931,9 +933,10 @@ fn declare_v3_annotation_properties(g: &mut Graph, profile: &Profile) {
 /// * `status: deprecated` is `owl:deprecated true`;
 /// * `superseded-by` is `dcterms:isReplacedBy`; each `supersedes` entry that
 ///   names a page is `prov:wasRevisionOf`, with its reason as an annotation of
-///   that axiom. Never `temporal:supersedes` and never `memory:closes`
-///   (memory-ontology reserves those for memory records), and a replaced page
-///   is not re-created as a class.
+///   that axiom. Never `temporal:supersedes`, `temporal:closes` or
+///   `temporal:Closure` (memory-ontology's closing-record terms: this file
+///   publishes the current state, and closing records live in the provenance
+///   store), and a replaced page is not re-created as a class.
 fn emit_v3(
     g: &mut Graph,
     profile: &Profile,
@@ -1711,7 +1714,7 @@ relations:
         let g = build_graph_attributed(est(), &corpus_of(vec![r]), &v3_vocab(), true, &roster);
         let ttl = serialise(est(), &g);
         assert!(
-            ttl.contains("@prefix temporal: <http://nova.dev/temporal#> ."),
+            ttl.contains("@prefix temporal: <https://w3id.org/agent-memory/temporal#> ."),
             "{ttl}"
         );
         assert!(ttl.contains("temporal:validFrom \"2022-10-25T00:00:00Z\"^^xsd:dateTimeStamp"));
@@ -1735,8 +1738,12 @@ relations:
         assert!(ttl.contains("94773a69"));
         // The loser is never re-created as a class.
         assert!(!ttl.contains("ngm:decentralized-finance a owl:Class"));
-        // Nothing of memory-ontology's reserved terms.
-        assert!(!ttl.contains("supersedes") && !ttl.contains("closes"));
+        // None of memory-ontology's closing-record terms, in either namespace
+        // form, and no retired placeholder IRI.
+        assert!(!ttl.contains("temporal:supersedes") && !ttl.contains("temporal:closes"));
+        assert!(!ttl.contains("temporal:Closure") && !ttl.contains("supersedes"));
+        assert!(!ttl.contains("closes") && !ttl.contains(concat!("nova", ".dev")));
+        assert!(!ttl.contains("https://w3id.org/agent-memory/memory#"));
     }
 
     #[test]

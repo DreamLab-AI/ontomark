@@ -1,16 +1,23 @@
-# Estate temporal contract (`estate-temporal-v2`)
+# Estate temporal contract (`estate-temporal-v3`)
 
 The single meaning of a time-qualified ontology fact across the estate
-(VisionFlow ADR-2022 P1; VisionClaw ADR-2219). VisionClaw's provenance writer
-is the reference implementation of v1 and is being moved to v2; the executable
-reference for v2 is the test described under "Executable check". Any other consumer that records or queries
-history, including ontomark's typed model (ADR-2015), uses these terms and this
-rule rather than its own.
+(VisionFlow ADR-2022 P1; VisionClaw ADR-2219). The executable reference is the
+test described under "Executable check". Any consumer that records or queries
+history, including ontomark's typed model (ADR-2015) and VisionClaw's
+provenance writer, uses these terms and this rule rather than its own.
 
-The vocabulary for the two clocks and for closing them is adopted from
+`estate-temporal-v3` is the v2 rule with a new RDF binding. The versions,
+closures, cases and answers are v2's, unchanged (v2's JSON arrays and v3's are
+equal; only the contract id and the description differ). What changed is the
+vocabulary: the clocks and the closing record are now
 [memory-ontology](https://github.com/eljeffeg/memory-ontology) by eljeffeg,
-licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Its `memory:ValidTime` and `memory:RecordedTime` are used
-unchanged (IRIs as at its `origin/main`, commit `8ecc9ed`); the closure record itself is the estate's own, in the `dl:` namespace.
+licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), used as
+released at tag `v0.4.0` (commit `f548c91`) under its registered namespace
+`https://w3id.org/agent-memory/`. Up to v2 the estate defined its own closure
+record in `dl:` and used the author's placeholder IRIs; both are retired.
+Upstream adopted a closing record that reifies no triple (its PR #5, after our
+comment on it) and merged our bitemporal test cases (its PR #6), so the estate's
+own closure terms are not needed.
 
 ## Model
 
@@ -28,57 +35,72 @@ closure on recorded time is a correction ("the record was wrong"). Closures are
 themselves never closed. A wrong correction is undone by asserting a new
 version, which must carry a later `generatedAt` and so has a different identity.
 
-## Terms
+## RDF binding
 
-Namespace `dl:` is `https://narrativegoldmine.com/ns/dl#`; `prov:` is
-`http://www.w3.org/ns/prov#`; `memory:` is `http://nova.dev/memory#` and
-`temporal:` is `http://nova.dev/temporal#`. The two `temporal:` properties and
-the two `memory:` clock concepts are used by IRI from
-[eljeffeg/memory-ontology](https://github.com/eljeffeg/memory-ontology)
-(CC BY 4.0).
+Namespaces: `temporal:` is `https://w3id.org/agent-memory/temporal#`; `prov:` is
+`http://www.w3.org/ns/prov#`; `dl:` is `https://narrativegoldmine.com/ns/dl#`.
+Every `temporal:` term below is defined in memory-ontology's
+`ontologies/temporal.ttl` at `v0.4.0` (that file's own `owl:versionInfo` reads
+`0.3.0`; the repository tag is `v0.4.0`).
 
 | Term | IRI | Meaning |
 |---|---|---|
-| Version | `prov:Entity` with `rdf:subject`, `rdf:predicate`, `rdf:object` | One fact, as asserted. |
-| Valid-time start | `temporal:validFrom` (`http://nova.dev/temporal#validFrom`) | When the fact became true. Inclusive. On the version. |
-| Recorded time, version | `temporal:recordedFrom` (`http://nova.dev/temporal#recordedFrom`) | When the version was recorded. A version carries no `prov:generatedAtTime`. |
-| Recorded time, closure | `prov:generatedAtTime` | When the closure was recorded. |
-| Closure | `dl:Closure` | A record that ends a version on at least one clock. Not a version: no subject, predicate or object. |
-| Closed version | `dl:closesVersion` | The version a closure ends. |
-| Clock closed | `dl:closes` | `memory:ValidTime` and/or `memory:RecordedTime` (`http://nova.dev/memory#ValidTime`, `http://nova.dev/memory#RecordedTime`). One or both, never neither. |
-| Valid-time end | `dl:validUntil` | When it stopped being true. Exclusive. Present if and only if the closure closes valid time. |
+| Version | `prov:Entity` and `temporal:TemporalAssertion`, reified classically with `rdf:subject`, `rdf:predicate`, `rdf:object` | One fact, as asserted. The triple is not asserted by the version. |
+| Valid-time start | `temporal:validFrom` | When the fact became true. Inclusive. On the version. |
+| Recorded time | `temporal:recordedFrom` | When the version, or the closure, was recorded. A version carries no `prov:generatedAtTime`. |
+| Closure | `temporal:Closure`, also typed `temporal:TemporalAssertion` | A record that ends a version on at least one clock. It reifies no triple: no `rdf:subject`, `rdf:predicate`, `rdf:object` or `rdf:reifies`. |
+| Closed version | `temporal:supersedes` | The version a closure ends. |
+| Clock closed | `temporal:closes` | `temporal:ValidTime` and/or `temporal:RecordedTime`. One or both, never neither. |
+| Valid-time end | the closure's own `temporal:validFrom` | When it stopped being true. Exclusive. Present if and only if the closure closes valid time. |
 | Generating activity | `prov:wasGeneratedBy` | The activity that recorded the version or closure. |
 | Agent | `prov:wasAttributedTo` | Who is responsible. Every version and closure has one (`agent` in the JSON). |
-| Reason | `dl:reason` | Optional free text for application policy. No effect on state. |
+| Reason | `dl:reason` | Optional free text for application policy. No effect on state. Upstream has no such term. |
 | Replacement | none | `replacedBy` in the vector file only: names the version that supersedes a closed one. Informative; no effect on state. |
 
-memory-ontology also has `memory:closes`, with the same two clock values, but
-on the *superseding* record. `dl:closes` is deliberately not that term: it sits
-on a closure record, which names the version it ends (`dl:closesVersion`) and is
-never a version itself. It is a near miss, recorded here so the two are not
-conflated.
+A closure is the record that *ends* a version, and upstream defines it that way:
+the end is read from the closing record, never stored on the earlier one. So a
+version never carries `temporal:validUntil` or `temporal:recordedUntil`, which
+upstream allows only as a stored copy of the end. A correction that has a
+replacement stays a closure plus a separate new version; the new version does
+not carry `temporal:supersedes`.
 
-`dl:validFrom` and `dl:validTo` are retired from versions and appear in no v2
-data. memory-ontology's `temporal:validUntil` and `temporal:recordedUntil` are
-not used: they put an end on the earlier record, and an end with no recorded
-time of its own is the v1 defect this contract removes.
+The JSON keys map to RDF as follows.
 
-The property IRIs are used without a claim of conformance to memory-ontology's
-shapes. Its records reify with RDF 1.2 `rdf:reifies`; a version here reifies
-with `rdf:subject`, `rdf:predicate` and `rdf:object`, and a closure is not part
-of its model.
+| JSON key | RDF |
+|---|---|
+| version `validFrom` | `temporal:validFrom` on the version |
+| version `generatedAt` | `temporal:recordedFrom` on the version |
+| closure `version` | `temporal:supersedes` on the closure |
+| closure `closes` (`"valid"`, `"recorded"`) | `temporal:closes` (`temporal:ValidTime`, `temporal:RecordedTime`) |
+| closure `validUntil` | `temporal:validFrom` on the closure |
+| closure `recordedAt` | `temporal:recordedFrom` on the closure |
+| closure `reason` | `dl:reason` |
+| closure `agent` | `prov:wasAttributedTo` |
+
+Conformance to memory-ontology's temporal shapes is claimed for data written
+this way, with classic reification (`rdf:subject`, `rdf:predicate`,
+`rdf:object`) because the estate's stores have no RDF 1.2 triple terms. The
+shapes read asserted types only, so a version is typed `temporal:TemporalAssertion`
+and a closure is typed both `temporal:TemporalAssertion` and `temporal:Closure`,
+and a superseded version must be in the data being validated. The claim is
+checked on [`fixture-v3.ttl`](fixture-v3.ttl) (below).
+
+Identity does not change. A version id hashes subject, predicate, object,
+`validFrom`, `generatedAt` and agent; a closure id hashes the version, the clock
+short names (`valid`, `recorded`), `validUntil` and `recordedAt`. No
+memory-ontology IRI is an input, so the move left every id as it was.
 
 In the vector file, v1's three versions keep the v1 form: an inline `validTo`
 is shorthand for a valid-time closure recorded at that version's `generatedAt`,
 and a harness realises it as a closure record. Every other end in the file is
-an explicit closure. The three temporal literals (`temporal:validFrom`,
-`temporal:recordedFrom`, `dl:validUntil`) are `xsd:dateTimeStamp`; a closure's
-`prov:generatedAtTime` is `xsd:dateTime`. All are canonical UTC, second
-precision, `Z` suffix. The JSON keys (`validFrom`, `generatedAt`, `validTo`,
+an explicit closure. Every temporal literal (`temporal:validFrom`,
+`temporal:recordedFrom`, on versions and on closures) is `xsd:dateTimeStamp`,
+as upstream's shapes require. All are canonical UTC, second precision, `Z`
+suffix. The JSON keys (`validFrom`, `generatedAt`, `validTo`,
 `recordedAt`) are names in the vector file, not RDF terms.
 
 In the JSON, `closes` lists `"valid"` and/or `"recorded"`, standing for the two
-`memory:` clocks.
+`temporal:` clocks.
 
 ## The state rule
 
@@ -141,7 +163,7 @@ agent.
 
 ## Vectors
 
-[`vectors-v2.json`](vectors-v2.json) holds versions, closures and expected
+[`vectors-v3.json`](vectors-v3.json) holds versions, closures and expected
 `state(t, recordedAsOf)` results. A conforming implementation returns exactly
 the expected version ids for every case. Its first three versions and nine cases
 are those of v1 and keep their answers. Further cases cover a backdated close
@@ -177,23 +199,25 @@ Three further groups pin readings that the first cases left open:
 Consumers vendor the file and pin its SHA-256:
 
 ```
-334425f34523d63224fff92cde1c4268c18cdb989b479c731d271516c905a873  vectors-v2.json
+192d71dc4eb3c14738cda78f934659af60954288923545d209387daa3c601ef3  vectors-v3.json
 ```
 
 Changing the file is a contract change: bump `contract`, record why, and update
-every consumer's pin in the same release.
+every consumer's pin in the same release. The earlier files, v1
+(`vectors.json`) and v2 (`vectors-v2.json`), are deleted and not kept: their
+rule is unchanged and their answers are v3's.
 
 ### Executable check
 
 `cargo test -p ontomark-reason --test temporal_contract` (run by the `check` job in
-`.github/workflows/ci.yml` through `cargo test --workspace`) loads both vector
-files, verifies both pins and that this README quotes them, validates the closure
-records, and asserts every case against a short reference evaluator of the rule
-above. Negative tests show the check can fail: the v1 rule, a rule with a
-strict `<` on recorded time, "latest version per subject and predicate wins",
-"deduplicate by triple", and a first- or last-closure reported end are each
-rejected by named v2 cases. The test is
-in `ontomark-reason`'s test directory because that crate already has both
+`.github/workflows/ci.yml` through `cargo test --workspace`) loads the vector
+file, verifies its pin and that this README quotes it, checks that the
+superseded files are gone, validates the closure records, and asserts every
+case against a short reference evaluator of the rule above. Negative tests show
+the check can fail: the v1 rule, a rule with a strict `<` on recorded time,
+"latest version per subject and predicate wins", "deduplicate by triple", and a
+first- or last-closure reported end are each rejected by named cases. The test
+is in `ontomark-reason`'s test directory because that crate already has both
 `serde_json` and `sha2` as dev-dependencies, so it adds no dependency and edits
 no manifest. Closure records are also validated: at least one clock, `validUntil`
 iff valid time is closed and after `validFrom`, recorded no earlier than the
@@ -202,17 +226,31 @@ version, an agent named, and no subject, predicate or object.
 | Consumer | Check |
 |---|---|
 | ontomark | `cargo test -p ontomark-reason --test temporal_contract` |
-| VisionClaw | v2 adoption pending (VisionClaw ADR-2219): its vendored copy and pin move to `vectors-v2.json` |
+| VisionClaw | vendors `vectors-v3.json` and its pin (VisionClaw ADR-2219) |
 
-## v1
+### Re-running the conformance check
 
-`estate-temporal-v1` ([`vectors.json`](vectors.json)) is superseded. It knows
-only an inline `validTo` and no closure records, and so cannot express a
-backdated close, a correction or a reinstatement. It is kept, byte for byte,
-until its last consumer moves to v2, because VisionClaw pins its hash:
+[`fixture-v3.ttl`](fixture-v3.ttl) renders seven of the versions and six of the
+closures in the binding above: a valid-time closure with a replacement
+(`c1`, `v4` replaced by `v5`), a recorded-time closure with a replacement (`c2`),
+a both-clocks closure (`c4`), two valid-time closures on one version (`c6`,
+`c7`), and v1's inline `validTo` expanded to the closure it stands for
+(`c-v1`). It is validated against upstream's shapes at tag `v0.4.0`
+(`ontologies/temporal-shapes.shacl.ttl`, SHA-256
+`35aa66f563cae14ffdccf19e63fc6cd253ba0d05761dc1b4574993a5247707f7`) with Apache
+Jena's `shacl` command (6.3.0 when last run, 4 December 2026):
 
 ```
-6973aeef35e538412375dd6e4a9d9539f12f88fa7513d237371098da3bc46f75  vectors.json
+git clone https://github.com/eljeffeg/memory-ontology && cd memory-ontology
+git show v0.4.0:ontologies/temporal-shapes.shacl.ttl > /tmp/temporal-shapes.ttl
+shacl validate --shapes /tmp/temporal-shapes.ttl \
+    --data <ontomark>/conformance/temporal/fixture-v3.ttl
 ```
 
-Do not edit it. Delete it, with this section, once no consumer pins it.
+The report must read `sh:conforms true`. It is a manual check and is not in
+ontomark's CI, which carries no Jena. A fixture that conforms proves nothing if
+no node is targeted, so the check was also run against three damaged copies, each
+of which fails with the shape's own message: a closure with no `temporal:closes`,
+a closure carrying `rdf:subject`, and a valid-time closure with no
+`temporal:validFrom`.
+

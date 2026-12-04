@@ -34,7 +34,7 @@ vocabulary_id: "urn:ngm:vocabulary:3"
     (
         "the JSON-LD context",
         "context: \"https://narrativegoldmine.com/context/v2.jsonld\"\n",
-        "context: \"https://narrativegoldmine.com/context/v4.jsonld\"\n",
+        "context: \"https://narrativegoldmine.com/context/v5.jsonld\"\n",
     ),
     (
         "the working types",

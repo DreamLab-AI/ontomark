@@ -1,0 +1,151 @@
+# estate-temporal-v3, rendered in its RDF binding (README, "RDF binding").
+#
+# A subset of vectors-v3.json: seven versions and the closures on them (one
+# valid-time closure with a replacement, one recorded-time closure with a
+# replacement, one both-clocks closure, two valid-time closures on one version,
+# and v1's inline validTo expanded into the closure it stands for). Every
+# version is a temporal:TemporalAssertion with classic rdf:subject / rdf:predicate
+# / rdf:object reification; every closure is typed both temporal:TemporalAssertion
+# and temporal:Closure and reifies nothing. A replacement is a separate version
+# and carries no temporal:supersedes.
+#
+# Validated against memory-ontology v0.4.0 ontologies/temporal-shapes.shacl.ttl;
+# the command is in the README ("Re-running the conformance check").
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix prov: <http://www.w3.org/ns/prov#> .
+@prefix temporal: <https://w3id.org/agent-memory/temporal#> .
+@prefix dl: <https://narrativegoldmine.com/ns/dl#> .
+@prefix fx: <urn:ngm:fixture:temporal-v3:> .
+
+<did:nostr:0000000000000000000000000000000000000000000000000000000000000001> a prov:Agent .
+
+fx:v1 a prov:Entity , temporal:TemporalAssertion ;
+    rdf:subject <urn:ngm:class:camera> ;
+    rdf:predicate <http://www.w3.org/2000/01/rdf-schema#subClassOf> ;
+    rdf:object <urn:ngm:class:device> ;
+    temporal:validFrom "2026-03-01T09:00:00Z"^^xsd:dateTimeStamp ;
+    temporal:recordedFrom "2026-03-01T09:00:00Z"^^xsd:dateTimeStamp ;
+    prov:wasGeneratedBy fx:act-v1 ;
+    prov:wasAttributedTo <did:nostr:0000000000000000000000000000000000000000000000000000000000000001> .
+fx:act-v1 a prov:Activity .
+
+fx:v4 a prov:Entity , temporal:TemporalAssertion ;
+    rdf:subject <urn:ngm:class:drone> ;
+    rdf:predicate <http://www.w3.org/2000/01/rdf-schema#subClassOf> ;
+    rdf:object <urn:ngm:class:aircraft> ;
+    temporal:validFrom "2026-04-01T00:00:00Z"^^xsd:dateTimeStamp ;
+    temporal:recordedFrom "2026-04-01T00:00:00Z"^^xsd:dateTimeStamp ;
+    prov:wasGeneratedBy fx:act-v4 ;
+    prov:wasAttributedTo <did:nostr:0000000000000000000000000000000000000000000000000000000000000001> .
+fx:act-v4 a prov:Activity .
+
+fx:v5 a prov:Entity , temporal:TemporalAssertion ;
+    rdf:subject <urn:ngm:class:drone> ;
+    rdf:predicate <http://www.w3.org/2000/01/rdf-schema#subClassOf> ;
+    rdf:object <urn:ngm:class:uav> ;
+    temporal:validFrom "2026-04-10T00:00:00Z"^^xsd:dateTimeStamp ;
+    temporal:recordedFrom "2026-04-20T00:00:00Z"^^xsd:dateTimeStamp ;
+    prov:wasGeneratedBy fx:act-v5 ;
+    prov:wasAttributedTo <did:nostr:0000000000000000000000000000000000000000000000000000000000000001> .
+fx:act-v5 a prov:Activity .
+
+fx:v6 a prov:Entity , temporal:TemporalAssertion ;
+    rdf:subject <urn:ngm:class:gimbal> ;
+    rdf:predicate <https://narrativegoldmine.com/ns/v1#isPartOf> ;
+    rdf:object <urn:ngm:class:lens> ;
+    temporal:validFrom "2026-06-01T00:00:00Z"^^xsd:dateTimeStamp ;
+    temporal:recordedFrom "2026-06-02T00:00:00Z"^^xsd:dateTimeStamp ;
+    prov:wasGeneratedBy fx:act-v6 ;
+    prov:wasAttributedTo <did:nostr:0000000000000000000000000000000000000000000000000000000000000001> .
+fx:act-v6 a prov:Activity .
+
+fx:v7 a prov:Entity , temporal:TemporalAssertion ;
+    rdf:subject <urn:ngm:class:gimbal> ;
+    rdf:predicate <https://narrativegoldmine.com/ns/v1#isPartOf> ;
+    rdf:object <urn:ngm:class:camera> ;
+    temporal:validFrom "2026-06-01T00:00:00Z"^^xsd:dateTimeStamp ;
+    temporal:recordedFrom "2026-07-01T00:00:00Z"^^xsd:dateTimeStamp ;
+    prov:wasGeneratedBy fx:act-v7 ;
+    prov:wasAttributedTo <did:nostr:0000000000000000000000000000000000000000000000000000000000000001> .
+fx:act-v7 a prov:Activity .
+
+fx:v9 a prov:Entity , temporal:TemporalAssertion ;
+    rdf:subject <urn:ngm:class:lidar> ;
+    rdf:predicate <http://www.w3.org/2000/01/rdf-schema#subClassOf> ;
+    rdf:object <urn:ngm:class:sensor> ;
+    temporal:validFrom "2026-10-01T00:00:00Z"^^xsd:dateTimeStamp ;
+    temporal:recordedFrom "2026-10-01T00:00:00Z"^^xsd:dateTimeStamp ;
+    prov:wasGeneratedBy fx:act-v9 ;
+    prov:wasAttributedTo <did:nostr:0000000000000000000000000000000000000000000000000000000000000001> .
+fx:act-v9 a prov:Activity .
+
+fx:v12 a prov:Entity , temporal:TemporalAssertion ;
+    rdf:subject <urn:ngm:class:sonar> ;
+    rdf:predicate <http://www.w3.org/2000/01/rdf-schema#subClassOf> ;
+    rdf:object <urn:ngm:class:sensor> ;
+    temporal:validFrom "2027-01-01T00:00:00Z"^^xsd:dateTimeStamp ;
+    temporal:recordedFrom "2027-01-01T00:00:00Z"^^xsd:dateTimeStamp ;
+    prov:wasGeneratedBy fx:act-v12 ;
+    prov:wasAttributedTo <did:nostr:0000000000000000000000000000000000000000000000000000000000000001> .
+fx:act-v12 a prov:Activity .
+
+fx:c-v1 a temporal:TemporalAssertion , temporal:Closure ;
+    temporal:supersedes fx:v1 ;
+    temporal:closes temporal:ValidTime ;
+    temporal:validFrom "2026-03-10T12:00:00Z"^^xsd:dateTimeStamp ;
+    temporal:recordedFrom "2026-03-01T09:00:00Z"^^xsd:dateTimeStamp ;
+    prov:wasGeneratedBy fx:act-c-v1 ;
+    prov:wasAttributedTo <did:nostr:0000000000000000000000000000000000000000000000000000000000000001> ;
+    dl:reason "world-changed" .
+fx:act-c-v1 a prov:Activity .
+
+fx:c1 a temporal:TemporalAssertion , temporal:Closure ;
+    temporal:supersedes fx:v4 ;
+    temporal:closes temporal:ValidTime ;
+    temporal:validFrom "2026-04-10T00:00:00Z"^^xsd:dateTimeStamp ;
+    temporal:recordedFrom "2026-04-20T00:00:00Z"^^xsd:dateTimeStamp ;
+    prov:wasGeneratedBy fx:act-c1 ;
+    prov:wasAttributedTo <did:nostr:0000000000000000000000000000000000000000000000000000000000000001> ;
+    dl:reason "world-changed" .
+fx:act-c1 a prov:Activity .
+
+fx:c2 a temporal:TemporalAssertion , temporal:Closure ;
+    temporal:supersedes fx:v6 ;
+    temporal:closes temporal:RecordedTime ;
+    temporal:recordedFrom "2026-07-01T00:00:00Z"^^xsd:dateTimeStamp ;
+    prov:wasGeneratedBy fx:act-c2 ;
+    prov:wasAttributedTo <did:nostr:0000000000000000000000000000000000000000000000000000000000000001> ;
+    dl:reason "corrected" .
+fx:act-c2 a prov:Activity .
+
+fx:c4 a temporal:TemporalAssertion , temporal:Closure ;
+    temporal:supersedes fx:v9 ;
+    temporal:closes temporal:ValidTime , temporal:RecordedTime ;
+    temporal:validFrom "2026-10-20T00:00:00Z"^^xsd:dateTimeStamp ;
+    temporal:recordedFrom "2026-11-01T00:00:00Z"^^xsd:dateTimeStamp ;
+    prov:wasGeneratedBy fx:act-c4 ;
+    prov:wasAttributedTo <did:nostr:0000000000000000000000000000000000000000000000000000000000000001> ;
+    dl:reason "withdrawn" .
+fx:act-c4 a prov:Activity .
+
+fx:c6 a temporal:TemporalAssertion , temporal:Closure ;
+    temporal:supersedes fx:v12 ;
+    temporal:closes temporal:ValidTime ;
+    temporal:validFrom "2027-02-01T00:00:00Z"^^xsd:dateTimeStamp ;
+    temporal:recordedFrom "2027-01-15T00:00:00Z"^^xsd:dateTimeStamp ;
+    prov:wasGeneratedBy fx:act-c6 ;
+    prov:wasAttributedTo <did:nostr:0000000000000000000000000000000000000000000000000000000000000001> ;
+    dl:reason "world-changed" .
+fx:act-c6 a prov:Activity .
+
+fx:c7 a temporal:TemporalAssertion , temporal:Closure ;
+    temporal:supersedes fx:v12 ;
+    temporal:closes temporal:ValidTime ;
+    temporal:validFrom "2027-03-01T00:00:00Z"^^xsd:dateTimeStamp ;
+    temporal:recordedFrom "2027-01-20T00:00:00Z"^^xsd:dateTimeStamp ;
+    prov:wasGeneratedBy fx:act-c7 ;
+    prov:wasAttributedTo <did:nostr:0000000000000000000000000000000000000000000000000000000000000001> ;
+    dl:reason "world-changed" .
+fx:act-c7 a prov:Activity .

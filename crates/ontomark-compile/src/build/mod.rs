@@ -1017,11 +1017,13 @@ pub fn run_with(
     staged.add("context/v3.jsonld", context_v3.clone());
     staged.add("ns/v3.jsonld", context_v3);
     // Vocabulary 3 adds the time and recall keys; the version 3 context a
-    // version 2 vocabulary serves keeps its bytes (ADR-VG-010 §8).
+    // version 2 vocabulary serves keeps its bytes (ADR-VG-010 §8). Version 4
+    // of these keys sat under a placeholder namespace and is retired; version 5
+    // maps them to memory-ontology's registered IRIs (ADR-OM-014, 2026-12-04).
     if vocab.is_v3() {
-        let context_v4 = to_indented(&okf::context_v4(profile, vocab))?;
-        staged.add("context/v4.jsonld", context_v4.clone());
-        staged.add("ns/v4.jsonld", context_v4);
+        let context_v5 = to_indented(&okf::context_v5(profile, vocab))?;
+        staged.add("context/v5.jsonld", context_v5.clone());
+        staged.add("ns/v5.jsonld", context_v5);
     }
 
     // WebVOWL graph — the explorer's build input.

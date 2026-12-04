@@ -102,7 +102,7 @@ pub fn build_v3_at(
                 "unbound": record.certification.unbound,
             });
             if let Some(facts) = record.v3.as_deref() {
-                // The instrument, in the v3 documents only: their context (v4)
+                // The instrument, in the v3 documents only: their context (v5)
                 // has the term, and the legacy page API keeps its keys.
                 if let (Some(via), Some(provenance)) = (
                     &facts.via,
@@ -491,7 +491,7 @@ mod tests {
     /// v4 context has a term for each new key, and a version 2 record gains
     /// nothing.
     #[test]
-    fn version_3_documents_carry_time_and_recall_and_context_v4_covers_them() {
+    fn version_3_documents_carry_time_and_recall_and_context_v5_covers_them() {
         use crate::ir::model::V3Facts;
         let facts = |status: &str, to: Option<&str>| {
             Some(Box::new(V3Facts {
@@ -540,13 +540,13 @@ mod tests {
             "version: 3\nnamespace: \"urn:ngm:class:\"\n",
         )
         .unwrap();
-        let ctx = super::super::okf::context_v4(crate::profile::testing::est(), &vocab);
+        let ctx = super::super::okf::context_v5(crate::profile::testing::est(), &vocab);
         let terms = ctx["@context"].as_object().unwrap();
         for key in by("closed").as_object().unwrap().keys() {
-            assert!(terms.contains_key(key), "page API key {key} has no v4 term");
+            assert!(terms.contains_key(key), "page API key {key} has no v5 term");
         }
         assert_eq!(terms["validFrom"]["@id"], "temporal:validFrom");
-        assert_eq!(terms["temporal"], "http://nova.dev/temporal#");
+        assert_eq!(terms["temporal"], "https://w3id.org/agent-memory/temporal#");
         assert!(terms.contains_key("reviewBinding"), "v4 keeps v3's terms");
     }
 
@@ -591,7 +591,7 @@ mod tests {
             "version: 3\nnamespace: \"urn:ngm:class:\"\n",
         )
         .unwrap();
-        let ctx = super::super::okf::context_v4(crate::profile::testing::est(), &vocab);
+        let ctx = super::super::okf::context_v5(crate::profile::testing::est(), &vocab);
         assert!(ctx["@context"].as_object().unwrap().contains_key("sources"));
     }
 }

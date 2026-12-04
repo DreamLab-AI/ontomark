@@ -26,9 +26,14 @@ and source availability, and docs/UPSTREAMS.md for the audited dependency scope.
 ## Vocabulary terms used by reference
 
 The temporal contract in `conformance/temporal/` and vocabulary 3 emission use
-four terms from memory-ontology by eljeffeg
-(https://github.com/eljeffeg/memory-ontology, CC BY 4.0) by IRI: the properties
-`temporal:validFrom` and `temporal:recordedFrom` (emission also uses
-`temporal:validUntil`) and the concepts `memory:ValidTime` and
-`memory:RecordedTime`. No text or axioms are copied, and no conformance to
-memory-ontology's shapes is claimed.
+terms from memory-ontology by eljeffeg
+(https://github.com/eljeffeg/memory-ontology, CC BY 4.0), release v0.4.0, by IRI
+in its registered namespace `https://w3id.org/agent-memory/temporal#`: the
+classes `temporal:TemporalAssertion` and `temporal:Closure`, the clocks
+`temporal:ValidTime` and `temporal:RecordedTime`, and the properties
+`temporal:validFrom`, `temporal:recordedFrom`, `temporal:supersedes` and
+`temporal:closes` (emission uses `temporal:validFrom` and `temporal:validUntil` only; the other
+terms are in the contract and its fixture). No text or
+axioms are copied. Conformance to memory-ontology's temporal shapes is claimed
+for the contract's data, as written in `conformance/temporal/README.md`, and
+checked against the shapes file of that release.

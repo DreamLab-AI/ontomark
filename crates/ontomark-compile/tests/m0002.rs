@@ -273,7 +273,7 @@ fn applying_migrates_losslessly_and_a_second_plan_is_empty() {
 
     // Config.
     let vocab = text(&root, "ontology/vocabulary.yaml");
-    assert!(vocab.contains("\nversion: 3\n") && vocab.contains("context/v4.jsonld"));
+    assert!(vocab.contains("\nversion: 3\n") && vocab.contains("context/v5.jsonld"));
     assert!(
         vocab.contains("# v2 (2026-11-04, ADR-VG-009)"),
         "comments survive"
@@ -642,7 +642,7 @@ fn the_published_page_api_keeps_certification_and_provenance_after_the_migration
     let ft3 = doc(&after, "api/v3/pages/fungible-token.json");
     assert_eq!(ft3["certification"]["state"], "certified");
 
-    // The instrument is named in the v3 documents only (their context, v4,
+    // The instrument is named in the v3 documents only (their context, v5,
     // has the term); the legacy page API keeps its keys.
     let alpha = doc(&after, "api/pages/alpha.json");
     assert_eq!(alpha["provenance"]["wasAttributedTo"], B4, "{alpha}");
@@ -652,7 +652,7 @@ fn the_published_page_api_keeps_certification_and_provenance_after_the_migration
         alpha3["provenance"]["via"], "agent:enrichment-swarm/6",
         "{alpha3}"
     );
-    let ctx = doc(&after, "context/v4.jsonld");
+    let ctx = doc(&after, "context/v5.jsonld");
     assert!(ctx["@context"]["provenance"]["@context"]
         .get("via")
         .is_some());
