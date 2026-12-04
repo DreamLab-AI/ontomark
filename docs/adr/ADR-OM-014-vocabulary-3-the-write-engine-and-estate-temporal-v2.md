@@ -14,7 +14,7 @@ owner: jjohare
 review_trigger: the owner tags 0.10.0 or a consumer pins it; the Obsidian plugin is wired to ontomark-write; a vault other than visionGraph adopts vocabulary 3; VisionClaw vendors vectors-v3.json; memory-ontology changes a term or IRI used here after v0.4.0
 repo: ontomark
 evidence_class: source+test
-acceptance_boundary: implemented on release/v3 and tagged v0.10.0 (the pin of visionGraph, ontomark-obsidian and agentbox), verified at 5bfaaa6 with manifests at 0.14.0 (0.11.0 adds owl:Class declarations for page-less is-a parents, 0.12.0 the DEPENDENCY_CYCLE conflict, 0.13.0 withdraws data/ontology-dl.ttl; 0.14.0 adds the optional `working_private_store` vocabulary key, which lifts PRIVATE_UNSUPPORTED under `git`); visionGraph runs vocabulary 3; the Obsidian plugin is not wired to the write engine
+acceptance_boundary: implemented on release/v3 and tagged v0.10.0 (the pin of visionGraph, ontomark-obsidian and agentbox), verified at c49aa60 with manifests at 0.15.0 (0.15.0 moves the `temporal:` terms to memory-ontology's w3id namespace and the contract to estate-temporal-v3, see the amendment of 2026-12-04; 0.11.0 adds owl:Class declarations for page-less is-a parents, 0.12.0 the DEPENDENCY_CYCLE conflict, 0.13.0 withdraws data/ontology-dl.ttl; 0.14.0 adds the optional `working_private_store` vocabulary key, which lifts PRIVATE_UNSUPPORTED under `git`); visionGraph runs vocabulary 3; the Obsidian plugin is not wired to the write engine
 ---
 
 # ADR-OM-014 — Vocabulary 3 behind a version switch, one validated write path for the CLI, and estate-temporal-v2

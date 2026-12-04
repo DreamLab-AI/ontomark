@@ -363,19 +363,24 @@ fn superseded_vector_files_are_gone_and_the_readme_names_no_retired_term() {
     }
     let readme = read("README.md");
     let retired_namespace = concat!("nova", ".dev");
-    for retired in [
-        retired_namespace,
-        "dl:Closure",
-        "dl:closesVersion",
-        "dl:closes",
-        "dl:validUntil",
-        "memory:ValidTime",
-        "memory:RecordedTime",
-    ] {
+    // Spelt in pieces so that no retired term appears as a literal in the tree.
+    let retired_terms = [
+        retired_namespace.to_string(),
+        ["dl:", "Closure"].concat(),
+        ["dl:", "closesVersion"].concat(),
+        ["dl:", "closes"].concat(),
+        ["dl:", "validUntil"].concat(),
+        ["memory:", "ValidTime"].concat(),
+        ["memory:", "RecordedTime"].concat(),
+    ];
+    for retired in &retired_terms {
         // The README may name a retired term only in the sentence that
         // retires it; it must never use one in a table of current terms.
         for line in readme.lines().filter(|l| l.starts_with('|')) {
-            assert!(!line.contains(retired), "table row uses {retired}: {line}");
+            assert!(
+                !line.contains(retired.as_str()),
+                "table row uses {retired}: {line}"
+            );
         }
     }
     let doc: Value = serde_json::from_str(&read(VECTORS)).unwrap();
