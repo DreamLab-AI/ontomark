@@ -40,11 +40,6 @@ const RDFS: &str = "http://www.w3.org/2000/01/rdf-schema#";
 const XSD: &str = "http://www.w3.org/2001/XMLSchema#";
 const SKOS: &str = "http://www.w3.org/2004/02/skos/core#";
 const DCTERMS: &str = "http://purl.org/dc/terms/";
-/// memory-ontology's `temporal` namespace (CC BY 4.0), as registered at
-/// w3id.org and released at tag v0.4.0: the start and end of a page's valid
-/// time on the published class (ADR-VG-010 §7). The IRIs of every term used
-/// are in that release's `ontologies/temporal.ttl`; see ADR-OM-014 §6.
-pub const TEMPORAL: &str = "https://w3id.org/agent-memory/temporal#";
 
 /// An RDF object term.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -900,9 +895,33 @@ fn declare_annotation_properties(g: &mut Graph, profile: &Profile) {
 /// stays self-contained and EL-profile conformant.
 fn declare_v3_annotation_properties(g: &mut Graph, profile: &Profile) {
     let vc = profile.iris.vocabulary_namespace.as_str();
+    // The page's authored valid time is the estate's own pair of annotation
+    // properties, not memory-ontology's `temporal:validFrom`/`validUntil`: those
+    // have `rdfs:domain temporal:TemporalAssertion`, so a reasoner that read them
+    // on a class or an axiom would type it as an assertion record. `temporal:`
+    // terms are used only on assertion-versions and closures (the contract).
+    for (name, label, comment) in [
+        (
+            "validFrom",
+            "valid from",
+            "When the statement the annotated page or axiom makes began to hold in the world. Inclusive. An annotation, not a record: see the estate temporal contract for the assertion-version form.",
+        ),
+        (
+            "validUntil",
+            "valid until",
+            "When the statement the annotated page or axiom stopped holding in the world. Exclusive. An annotation, not a record.",
+        ),
+    ] {
+        let iri = format!("{vc}{name}");
+        g.add_iri(
+            &iri,
+            &format!("{RDF}type"),
+            Term::Iri(format!("{OWL}AnnotationProperty")),
+        );
+        g.add_iri(&iri, &format!("{RDFS}label"), Term::plain(label));
+        g.add_iri(&iri, &format!("{RDFS}comment"), Term::plain(comment));
+    }
     for property in [
-        format!("{TEMPORAL}validFrom"),
-        format!("{TEMPORAL}validUntil"),
         format!("{DCTERMS}isReplacedBy"),
         format!("{PROV}wasRevisionOf"),
         format!("{vc}supersessionReason"),
@@ -926,7 +945,9 @@ fn declare_v3_annotation_properties(g: &mut Graph, profile: &Profile) {
 ///
 /// * attribution: `prov:wasAttributedTo` the principal, and the instrument the
 ///   roster resolves `via` to as a second triple (never guessed);
-/// * time: `temporal:validFrom` and `temporal:validUntil`, `xsd:dateTimeStamp`.
+/// * time: `vc:validFrom` and `vc:validUntil`, `xsd:dateTimeStamp` (the estate's
+///   own annotation properties; memory-ontology's `temporal:` pair has a
+///   `TemporalAssertion` domain and is for assertion-versions only).
 ///   An end on the record is acceptable here because the published file is a
 ///   static projection with no recorded-time query; the provenance store keeps
 ///   closure records;
@@ -963,14 +984,14 @@ fn emit_v3(
     if let Some(from) = &facts.valid_from {
         g.add_iri(
             uri,
-            &format!("{TEMPORAL}validFrom"),
+            &format!("{vc}validFrom"),
             Term::typed(from.clone(), &stamp),
         );
     }
     if let Some(to) = &facts.valid_to {
         g.add_iri(
             uri,
-            &format!("{TEMPORAL}validUntil"),
+            &format!("{vc}validUntil"),
             Term::typed(to.clone(), &stamp),
         );
     }
@@ -1088,7 +1109,7 @@ fn statement_property(vocab: &Vocabulary, key: &str) -> Option<String> {
 
 /// Publish a page's open statements (ADR-VG-010 §4, §7) as `owl:Axiom`
 /// annotations on the relation triples they qualify, each with
-/// `temporal:validFrom` (the memory-ontology term, per the plan's amendment).
+/// `vc:validFrom`.
 ///
 /// An open statement is already in the relation list, so the triple exists
 /// and is unchanged: the reasoner's input is the same with or without the
@@ -1104,6 +1125,7 @@ fn emit_v3_open_statements(
     uri: &str,
     facts: &crate::ir::model::V3Facts,
 ) {
+    let vc = profile.iris.vocabulary_namespace.as_str();
     let stamp = format!("{XSD}dateTimeStamp");
     for entry in &facts.statements {
         let (None, Some(from), Some(property)) = (
@@ -1123,10 +1145,7 @@ fn emit_v3_open_statements(
             (format!("{OWL}annotatedSource"), Term::Iri(uri.to_owned())),
             (format!("{OWL}annotatedProperty"), Term::Iri(property)),
             (format!("{OWL}annotatedTarget"), target),
-            (
-                format!("{TEMPORAL}validFrom"),
-                Term::typed(from.clone(), &stamp),
-            ),
+            (format!("{vc}validFrom"), Term::typed(from.clone(), &stamp)),
         ] {
             g.add(axiom.clone(), p, o);
         }
@@ -1141,7 +1160,7 @@ fn emit_v3_open_statements(
 /// carries every fact of a closed entry, and it is a ruling for the owner. One
 /// `rdf:Statement` per closed entry: `rdf:subject` the class, `rdf:predicate`
 /// the relation property, `rdf:object` the value, then
-/// `temporal:validFrom` and `temporal:validUntil`, `vc:supersessionReason`
+/// `vc:validFrom` and `vc:validUntil`, `vc:supersessionReason`
 /// (`reason`), `dcterms:isReplacedBy` (`replaced-by`), `prov:generatedAtTime`
 /// (`at`), `prov:wasAttributedTo` (`by`, the canonical principal) and one
 /// `dcterms:source` per cited source id the page published. `rdf:Statement` is
@@ -1192,13 +1211,13 @@ pub fn build_history_graph(profile: &Profile, corpus: &Corpus, vocab: &Vocabular
             if let Some(from) = &entry.valid_from {
                 g.add(
                     node.clone(),
-                    format!("{TEMPORAL}validFrom"),
+                    format!("{vc}validFrom"),
                     Term::typed(from.clone(), &stamp),
                 );
             }
             g.add(
                 node.clone(),
-                format!("{TEMPORAL}validUntil"),
+                format!("{vc}validUntil"),
                 Term::typed(until.clone(), &stamp),
             );
             if let Some(reason) = &entry.reason {
@@ -1416,11 +1435,6 @@ pub fn serialise(profile: &Profile, g: &Graph) -> String {
         ),
         ("xsd", XSD),
     ];
-    // The `temporal` prefix appears only in a graph that uses it, so a version 2
-    // build keeps its exact prologue.
-    if g.iter().any(|(_, p, _)| p.starts_with(TEMPORAL)) {
-        prefixes.push(("temporal", TEMPORAL));
-    }
     // Turtle prefix declarations are sorted by name, as the estate output always was.
     prefixes.sort_by(|a, b| a.0.cmp(b.0));
     let prefixes = prefixes.as_slice();
@@ -1714,11 +1728,11 @@ relations:
         let g = build_graph_attributed(est(), &corpus_of(vec![r]), &v3_vocab(), true, &roster);
         let ttl = serialise(est(), &g);
         assert!(
-            ttl.contains("@prefix temporal: <https://w3id.org/agent-memory/temporal#> ."),
-            "{ttl}"
+            !ttl.contains("@prefix temporal:"),
+            "no temporal: prefix in the published ontology: {ttl}"
         );
-        assert!(ttl.contains("temporal:validFrom \"2022-10-25T00:00:00Z\"^^xsd:dateTimeStamp"));
-        assert!(ttl.contains("temporal:validUntil \"2026-11-21T00:00:00Z\"^^xsd:dateTimeStamp"));
+        assert!(ttl.contains("vc:validFrom \"2022-10-25T00:00:00Z\"^^xsd:dateTimeStamp"));
+        assert!(ttl.contains("vc:validUntil \"2026-11-21T00:00:00Z\"^^xsd:dateTimeStamp"));
         assert!(
             ttl.contains("owl:deprecated true")
                 || ttl.contains("owl:deprecated \"true\"^^xsd:boolean"),
@@ -1740,10 +1754,9 @@ relations:
         assert!(!ttl.contains("ngm:decentralized-finance a owl:Class"));
         // None of memory-ontology's closing-record terms, in either namespace
         // form, and no retired placeholder IRI.
-        assert!(!ttl.contains("temporal:supersedes") && !ttl.contains("temporal:closes"));
-        assert!(!ttl.contains("temporal:Closure") && !ttl.contains("supersedes"));
+        assert!(!ttl.contains("temporal:") && !ttl.contains("supersedes"));
+        assert!(!ttl.contains("agent-memory"));
         assert!(!ttl.contains("closes") && !ttl.contains(concat!("nova", ".dev")));
-        assert!(!ttl.contains("https://w3id.org/agent-memory/memory#"));
     }
 
     #[test]
@@ -1881,7 +1894,7 @@ relations:
             "{ttl}"
         );
         assert!(
-            ttl.contains("temporal:validFrom \"2022-10-25T00:00:00Z\"^^xsd:dateTimeStamp"),
+            ttl.contains("vc:validFrom \"2022-10-25T00:00:00Z\"^^xsd:dateTimeStamp"),
             "{ttl}"
         );
         assert_eq!(
@@ -1894,9 +1907,7 @@ relations:
             !ttl.contains("iso-27001-2013") && !ttl.contains("ghost"),
             "{ttl}"
         );
-        assert!(
-            !ttl.contains("2022-10-25T00:00:00Z\"^^xsd:dateTimeStamp ;\n    temporal:validUntil")
-        );
+        assert!(!ttl.contains("2022-10-25T00:00:00Z\"^^xsd:dateTimeStamp ;\n    vc:validUntil"));
 
         let history = serialise(est(), &build_history_graph(est(), &corpus, &v3_vocab()));
         for want in [
@@ -1904,8 +1915,8 @@ relations:
             "rdf:subject ngm:standard",
             "rdf:predicate vc:requires",
             "rdf:object ngm:iso-27001-2013",
-            "temporal:validFrom \"2013-10-01T00:00:00Z\"^^xsd:dateTimeStamp",
-            "temporal:validUntil \"2022-10-25T00:00:00Z\"^^xsd:dateTimeStamp",
+            "vc:validFrom \"2013-10-01T00:00:00Z\"^^xsd:dateTimeStamp",
+            "vc:validUntil \"2022-10-25T00:00:00Z\"^^xsd:dateTimeStamp",
             "vc:supersessionReason \"world-changed\"",
             "dc:isReplacedBy ngm:iso-27001-2022",
             "prov:generatedAtTime \"2026-11-21T10:00:00Z\"^^xsd:dateTimeStamp",

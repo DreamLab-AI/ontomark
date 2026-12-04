@@ -1,18 +1,20 @@
 # estate-temporal-v3, rendered in its RDF binding (README, "RDF binding").
 #
-# A subset of vectors-v3.json: seven versions and the closures on them (one
-# valid-time closure with a replacement, one recorded-time closure with a
-# replacement, one both-clocks closure, two valid-time closures on one version,
-# and v1's inline validTo expanded into the closure it stands for). Every
-# version is a temporal:TemporalAssertion with classic rdf:subject / rdf:predicate
-# / rdf:object reification; every closure is typed both temporal:TemporalAssertion
-# and temporal:Closure and reifies nothing. A replacement is a separate version
-# and carries no temporal:supersedes.
+# A subset of vectors-v3.json: seven versions and six closures. The closures are
+# a valid-time closure with a replacement (c1), a recorded-time closure with a
+# replacement (c2), a both-clocks closure (c4), two valid-time closures on one
+# version (c6, c7) and v1's close (c13). Every version is a prov:Entity and a
+# temporal:TemporalAssertion with classic rdf:subject / rdf:predicate /
+# rdf:object reification, and is recognised by its rdf:subject. Every closure is
+# typed temporal:TemporalAssertion and temporal:Closure, is not a prov:Entity,
+# reifies nothing, and carries temporal:validFrom and temporal:recordedFrom: the
+# validFrom is the end when it closes ValidTime and otherwise repeats the closed
+# version's validFrom (c2). A replacement is a separate version and carries no
+# temporal:supersedes.
 #
-# Validated against memory-ontology v0.4.0 ontologies/temporal-shapes.shacl.ttl;
-# the command is in the README ("Re-running the conformance check").
+# What the writer builds passes memory-ontology's temporal shapes at v0.4.0; the
+# command is in the README ("Re-running the conformance check").
 @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
-@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
 @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
 @prefix prov: <http://www.w3.org/ns/prov#> .
 @prefix temporal: <https://w3id.org/agent-memory/temporal#> .
@@ -91,15 +93,15 @@ fx:v12 a prov:Entity , temporal:TemporalAssertion ;
     prov:wasAttributedTo <did:nostr:0000000000000000000000000000000000000000000000000000000000000001> .
 fx:act-v12 a prov:Activity .
 
-fx:c-v1 a temporal:TemporalAssertion , temporal:Closure ;
+fx:c13 a temporal:TemporalAssertion , temporal:Closure ;
     temporal:supersedes fx:v1 ;
     temporal:closes temporal:ValidTime ;
     temporal:validFrom "2026-03-10T12:00:00Z"^^xsd:dateTimeStamp ;
     temporal:recordedFrom "2026-03-01T09:00:00Z"^^xsd:dateTimeStamp ;
-    prov:wasGeneratedBy fx:act-c-v1 ;
+    prov:wasGeneratedBy fx:act-c13 ;
     prov:wasAttributedTo <did:nostr:0000000000000000000000000000000000000000000000000000000000000001> ;
     dl:reason "world-changed" .
-fx:act-c-v1 a prov:Activity .
+fx:act-c13 a prov:Activity .
 
 fx:c1 a temporal:TemporalAssertion , temporal:Closure ;
     temporal:supersedes fx:v4 ;
@@ -114,6 +116,7 @@ fx:act-c1 a prov:Activity .
 fx:c2 a temporal:TemporalAssertion , temporal:Closure ;
     temporal:supersedes fx:v6 ;
     temporal:closes temporal:RecordedTime ;
+    temporal:validFrom "2026-06-01T00:00:00Z"^^xsd:dateTimeStamp ;
     temporal:recordedFrom "2026-07-01T00:00:00Z"^^xsd:dateTimeStamp ;
     prov:wasGeneratedBy fx:act-c2 ;
     prov:wasAttributedTo <did:nostr:0000000000000000000000000000000000000000000000000000000000000001> ;

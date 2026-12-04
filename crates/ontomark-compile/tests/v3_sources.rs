@@ -240,22 +240,21 @@ fn open_statements_annotate_the_ontology_and_closed_ones_go_to_history_only() {
 
     let ttl = fs::read_to_string(out.join("data/ontology.ttl")).unwrap();
     assert!(
-        ttl.contains("temporal:validFrom \"2022-10-25T00:00:00Z\"^^xsd:dateTimeStamp"),
+        ttl.contains("vc:validFrom \"2022-10-25T00:00:00Z\"^^xsd:dateTimeStamp"),
         "{ttl}"
     );
     assert!(ttl.contains("owl:annotatedTarget ngm:new"), "{ttl}");
     assert!(
         !ttl.contains("2013-10-01")
-            && !ttl
-                .contains("2022-10-25T00:00:00Z\"^^xsd:dateTimeStamp ;\n    temporal:validUntil"),
+            && !ttl.contains("2022-10-25T00:00:00Z\"^^xsd:dateTimeStamp ;\n    vc:validUntil"),
         "{ttl}"
     );
-    assert!(!ttl.contains("temporal:validUntil \"2022"), "{ttl}");
+    assert!(!ttl.contains("vc:validUntil \"2022"), "{ttl}");
 
     let history = fs::read_to_string(out.join("data/history.ttl")).unwrap();
     assert!(history.contains("rdf:object ngm:old"), "{history}");
     assert!(
-        history.contains("temporal:validUntil \"2022-10-25T00:00:00Z\""),
+        history.contains("vc:validUntil \"2022-10-25T00:00:00Z\""),
         "{history}"
     );
     assert!(history.contains("dc:isReplacedBy ngm:new"), "{history}");

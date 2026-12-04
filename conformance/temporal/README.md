@@ -7,8 +7,10 @@ history, including ontomark's typed model (ADR-2015) and VisionClaw's
 provenance writer, uses these terms and this rule rather than its own.
 
 `estate-temporal-v3` is the v2 rule with a new RDF binding. The versions,
-closures, cases and answers are v2's, unchanged (v2's JSON arrays and v3's are
-equal; only the contract id and the description differ). What changed is the
+cases and answers are v2's, unchanged. One thing moved in the file: v2's v1
+version carried an inline `validTo`, a shorthand for a valid-time closure, and
+v3 has no shorthand, so that close is the explicit closure `c13` (13 closures,
+not 12) and every end in the file is a closure. What changed otherwise is the
 vocabulary: the clocks and the closing record are now
 [memory-ontology](https://github.com/eljeffeg/memory-ontology) by eljeffeg,
 licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), used as
@@ -40,18 +42,19 @@ version, which must carry a later `generatedAt` and so has a different identity.
 Namespaces: `temporal:` is `https://w3id.org/agent-memory/temporal#`; `prov:` is
 `http://www.w3.org/ns/prov#`; `dl:` is `https://narrativegoldmine.com/ns/dl#`.
 Every `temporal:` term below is defined in memory-ontology's
-`ontologies/temporal.ttl` at `v0.4.0` (that file's own `owl:versionInfo` reads
-`0.3.0`; the repository tag is `v0.4.0`).
+`ontologies/temporal.ttl`. That vocabulary is version 0.3.0 (its own
+`owl:versionInfo`), byte-identical in the tags `v0.3.0` and `v0.4.0`; the
+repository release used here is `v0.4.0`, commit `f548c91`.
 
 | Term | IRI | Meaning |
 |---|---|---|
-| Version | `prov:Entity` and `temporal:TemporalAssertion`, reified classically with `rdf:subject`, `rdf:predicate`, `rdf:object` | One fact, as asserted. The triple is not asserted by the version. |
+| Version | `prov:Entity` and `temporal:TemporalAssertion`, reified classically with `rdf:subject`, `rdf:predicate`, `rdf:object` | One fact, as asserted. The triple is not asserted by the version. A version is recognised by its `rdf:subject`, never by its time predicates. |
 | Valid-time start | `temporal:validFrom` | When the fact became true. Inclusive. On the version. |
-| Recorded time | `temporal:recordedFrom` | When the version, or the closure, was recorded. A version carries no `prov:generatedAtTime`. |
-| Closure | `temporal:Closure`, also typed `temporal:TemporalAssertion` | A record that ends a version on at least one clock. It reifies no triple: no `rdf:subject`, `rdf:predicate`, `rdf:object` or `rdf:reifies`. |
-| Closed version | `temporal:supersedes` | The version a closure ends. |
+| Recorded time | `temporal:recordedFrom` | When the version, or the closure, was recorded. Required on every version and every closure by this contract, although upstream's shapes make it optional: the state rule and upstream's reference query need it. A version carries no `prov:generatedAtTime`. |
+| Closure | `temporal:Closure`, also typed `temporal:TemporalAssertion` (never `prov:Entity`) | A record that ends a version on at least one clock. It reifies no triple: no `rdf:subject`, `rdf:predicate`, `rdf:object` or `rdf:reifies`. |
+| Closed version | `temporal:supersedes` | The version a closure ends. Only a `temporal:Closure` carries it. |
 | Clock closed | `temporal:closes` | `temporal:ValidTime` and/or `temporal:RecordedTime`. One or both, never neither. |
-| Valid-time end | the closure's own `temporal:validFrom` | When it stopped being true. Exclusive. Present if and only if the closure closes valid time. |
+| Closure `temporal:validFrom` | on every closure | When the closure closes `temporal:ValidTime`: the valid-time end, when it stopped being true (exclusive). When it closes only `temporal:RecordedTime`: the closed version's own `validFrom`, repeated, as upstream's own data does. Whether a closure closes valid time is read from `temporal:closes` alone, never from whether a `validFrom` is present. |
 | Generating activity | `prov:wasGeneratedBy` | The activity that recorded the version or closure. |
 | Agent | `prov:wasAttributedTo` | Who is responsible. Every version and closure has one (`agent` in the JSON). |
 | Reason | `dl:reason` | Optional free text for application policy. No effect on state. Upstream has no such term. |
@@ -72,32 +75,44 @@ The JSON keys map to RDF as follows.
 | version `generatedAt` | `temporal:recordedFrom` on the version |
 | closure `version` | `temporal:supersedes` on the closure |
 | closure `closes` (`"valid"`, `"recorded"`) | `temporal:closes` (`temporal:ValidTime`, `temporal:RecordedTime`) |
-| closure `validUntil` | `temporal:validFrom` on the closure |
+| closure `validUntil` (present iff `closes` has `"valid"`) | `temporal:validFrom` on the closure; a recorded-only closure writes the closed version's `validFrom` there instead |
 | closure `recordedAt` | `temporal:recordedFrom` on the closure |
 | closure `reason` | `dl:reason` |
 | closure `agent` | `prov:wasAttributedTo` |
 
-Conformance to memory-ontology's temporal shapes is claimed for data written
-this way, with classic reification (`rdf:subject`, `rdf:predicate`,
+What the writer builds passes memory-ontology's temporal shapes at `v0.4.0`
+(this is the claim; it is not made for data read back from a store, because
+Oxigraph 0.4 returns `xsd:dateTimeStamp` literals as `xsd:dateTime`, which the
+shapes reject). It uses classic reification (`rdf:subject`, `rdf:predicate`,
 `rdf:object`) because the estate's stores have no RDF 1.2 triple terms. The
 shapes read asserted types only, so a version is typed `temporal:TemporalAssertion`
 and a closure is typed both `temporal:TemporalAssertion` and `temporal:Closure`,
 and a superseded version must be in the data being validated. The claim is
 checked on [`fixture-v3.ttl`](fixture-v3.ttl) (below).
 
+Versions and closures share `temporal:validFrom` and `temporal:recordedFrom`, so
+a reader must not count versions by those predicates: it recognises a version
+by `rdf:subject` (and `prov:Entity`), and a closure is never a `prov:Entity`.
+A replacement for a closed version is a separate new version that does not carry
+`temporal:supersedes`: upstream reads a supersession with no `temporal:closes` as
+a valid-time close, which would double-close the version.
+
+The temporal terms are for assertion-versions and closures only. Upstream gives
+`temporal:validFrom` and `temporal:validUntil` the domain
+`temporal:TemporalAssertion`, so ontomark's published ontology and JSON-LD
+context use its own `vc:validFrom` and `vc:validUntil` for a page's or an
+axiom's authored time, and never the `temporal:` pair.
+
 Identity does not change. A version id hashes subject, predicate, object,
 `validFrom`, `generatedAt` and agent; a closure id hashes the version, the clock
 short names (`valid`, `recorded`), `validUntil` and `recordedAt`. No
 memory-ontology IRI is an input, so the move left every id as it was.
 
-In the vector file, v1's three versions keep the v1 form: an inline `validTo`
-is shorthand for a valid-time closure recorded at that version's `generatedAt`,
-and a harness realises it as a closure record. Every other end in the file is
-an explicit closure. Every temporal literal (`temporal:validFrom`,
-`temporal:recordedFrom`, on versions and on closures) is `xsd:dateTimeStamp`,
-as upstream's shapes require. All are canonical UTC, second precision, `Z`
-suffix. The JSON keys (`validFrom`, `generatedAt`, `validTo`,
-`recordedAt`) are names in the vector file, not RDF terms.
+Every temporal literal (`temporal:validFrom`, `temporal:recordedFrom`, on
+versions and on closures) is `xsd:dateTimeStamp`, as upstream's shapes require.
+All are canonical UTC, second precision, `Z` suffix. The JSON keys
+(`validFrom`, `generatedAt`, `validUntil`, `recordedAt`) are names in the vector
+file, not RDF terms.
 
 In the JSON, `closes` lists `"valid"` and/or `"recorded"`, standing for the two
 `temporal:` clocks.
@@ -199,7 +214,7 @@ Three further groups pin readings that the first cases left open:
 Consumers vendor the file and pin its SHA-256:
 
 ```
-192d71dc4eb3c14738cda78f934659af60954288923545d209387daa3c601ef3  vectors-v3.json
+f3a4b310de46cdf678a898958e9486584a48daf86d170046c9764ee78282b0ca  vectors-v3.json
 ```
 
 Changing the file is a contract change: bump `contract`, record why, and update
@@ -234,16 +249,21 @@ version, an agent named, and no subject, predicate or object.
 closures in the binding above: a valid-time closure with a replacement
 (`c1`, `v4` replaced by `v5`), a recorded-time closure with a replacement (`c2`),
 a both-clocks closure (`c4`), two valid-time closures on one version (`c6`,
-`c7`), and v1's inline `validTo` expanded to the closure it stands for
-(`c-v1`). It is validated against upstream's shapes at tag `v0.4.0`
-(`ontologies/temporal-shapes.shacl.ttl`, SHA-256
-`35aa66f563cae14ffdccf19e63fc6cd253ba0d05761dc1b4574993a5247707f7`) with Apache
-Jena's `shacl` command (6.3.0 when last run, 4 December 2026):
+`c7`), and v1's close (`c13`). The recorded-only closure `c2` repeats the closed
+version's `validFrom`. The fixture is validated against upstream's temporal and
+memory shapes at commit `f548c91` (tag `v0.4.0`;
+`ontologies/temporal-shapes.shacl.ttl` SHA-256
+`35aa66f563cae14ffdccf19e63fc6cd253ba0d05761dc1b4574993a5247707f7`,
+`ontologies/memory-shapes.shacl.ttl` SHA-256
+`9d9c11a09049b147077671cdf53f1616633f25e9caedf66fef88027969f848e7`, merged with
+`riot` as upstream's `tests/run.sh` does) with Apache Jena's `shacl` command
+(6.3.0 when last run, 4 December 2026):
 
 ```
 git clone https://github.com/eljeffeg/memory-ontology && cd memory-ontology
-git show v0.4.0:ontologies/temporal-shapes.shacl.ttl > /tmp/temporal-shapes.ttl
-shacl validate --shapes /tmp/temporal-shapes.ttl \
+riot --output=turtle ontologies/temporal-shapes.shacl.ttl \
+    ontologies/memory-shapes.shacl.ttl > /tmp/shapes.ttl   # at tag v0.4.0
+shacl validate --shapes /tmp/shapes.ttl \
     --data <ontomark>/conformance/temporal/fixture-v3.ttl
 ```
 
@@ -252,5 +272,9 @@ ontomark's CI, which carries no Jena. A fixture that conforms proves nothing if
 no node is targeted, so the check was also run against three damaged copies, each
 of which fails with the shape's own message: a closure with no `temporal:closes`,
 a closure carrying `rdf:subject`, and a valid-time closure with no
-`temporal:validFrom`.
+`temporal:validFrom`. The test in `temporal_contract.rs` also reads the fixture
+and checks that its versions are the records with an `rdf:subject`, that its
+closures' clocks, `validFrom` and `recordedFrom` follow the table above for the
+vectors they render, and that counting versions by `temporal:validFrom` would
+be wrong.
 

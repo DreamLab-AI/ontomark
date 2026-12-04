@@ -197,21 +197,20 @@ pub fn context_v3(profile: &Profile, vocab: &Vocabulary) -> Value {
 /// 2026-12-04): version 3's terms plus the page API's time and recall keys.
 /// Written by `build` only for a vocabulary of version 3 or later.
 ///
-/// `validFrom` and `validUntil` are memory-ontology's `temporal:` terms
-/// (CC BY 4.0, `https://w3id.org/agent-memory/temporal#`),
-/// `xsd:dateTimeStamp`. Version 4 carried the same keys under memory-ontology's
-/// earlier placeholder namespace (ADR-OM-014 records it); it is no longer built, because no
-/// vocabulary 3 build cites it and a versioned context may not change its
-/// bytes. Version 5 is its replacement, not an edit of it.
+/// `validFrom` and `validUntil` map to the estate's own annotation properties
+/// in the vocabulary namespace, `xsd:dateTimeStamp`. They are not
+/// memory-ontology's `temporal:` terms: those have the domain
+/// `temporal:TemporalAssertion`, which a page document is not. Version 4 mapped
+/// the keys to a placeholder `temporal:` namespace; it is no longer built, and
+/// a versioned context may not change its bytes, so version 5 replaces it.
 #[must_use]
 pub fn context_v5(profile: &Profile, vocab: &Vocabulary) -> Value {
     let mut context = context_v3(profile, vocab);
     let vc = &profile.iris.vocabulary_prefix;
-    context["@context"]["temporal"] = json!(crate::build::turtle::TEMPORAL);
     context["@context"]["validFrom"] =
-        json!({ "@id": "temporal:validFrom", "@type": "xsd:dateTimeStamp" });
+        json!({ "@id": format!("{vc}:validFrom"), "@type": "xsd:dateTimeStamp" });
     context["@context"]["validUntil"] =
-        json!({ "@id": "temporal:validUntil", "@type": "xsd:dateTimeStamp" });
+        json!({ "@id": format!("{vc}:validUntil"), "@type": "xsd:dateTimeStamp" });
     context["@context"]["provenance"]["@context"]["via"] = json!(format!("{vc}:via"));
     context["@context"]["recallable"] =
         json!({ "@id": format!("{vc}:recallable"), "@type": "xsd:boolean" });

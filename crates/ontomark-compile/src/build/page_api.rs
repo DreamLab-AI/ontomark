@@ -545,8 +545,11 @@ mod tests {
         for key in by("closed").as_object().unwrap().keys() {
             assert!(terms.contains_key(key), "page API key {key} has no v5 term");
         }
-        assert_eq!(terms["validFrom"]["@id"], "temporal:validFrom");
-        assert_eq!(terms["temporal"], "https://w3id.org/agent-memory/temporal#");
+        assert_eq!(terms["validFrom"]["@id"], "vc:validFrom");
+        assert!(
+            !terms.contains_key("temporal"),
+            "a page document is not a TemporalAssertion"
+        );
         assert!(terms.contains_key("reviewBinding"), "v4 keeps v3's terms");
     }
 

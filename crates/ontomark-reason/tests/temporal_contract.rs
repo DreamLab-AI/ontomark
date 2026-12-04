@@ -18,7 +18,7 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-const V3_SHA256: &str = "192d71dc4eb3c14738cda78f934659af60954288923545d209387daa3c601ef3";
+const V3_SHA256: &str = "f3a4b310de46cdf678a898958e9486584a48daf86d170046c9764ee78282b0ca";
 const VECTORS: &str = "vectors-v3.json";
 
 fn dir() -> PathBuf {
@@ -45,7 +45,7 @@ struct Version {
     generated_at: String,
 }
 
-/// A closure, with the inline `validTo` shorthand already expanded.
+/// A closure.
 struct Closure {
     version: String,
     closes_valid: bool,
@@ -109,16 +109,10 @@ fn load(name: &str) -> Doc {
             valid_from: text(v, "validFrom"),
             generated_at: text(v, "generatedAt"),
         });
-        if v.get("validTo").is_some() {
-            // Shorthand: a valid-time closure recorded at generatedAt.
-            closures.push(Closure {
-                version: id,
-                closes_valid: true,
-                closes_recorded: false,
-                valid_until: Some(text(v, "validTo")),
-                recorded_at: text(v, "generatedAt"),
-            });
-        }
+        assert!(
+            v.get("validTo").is_none(),
+            "{id}: v3 has no inline validTo; every end is a closure entry"
+        );
     }
     for c in root["closures"].as_array().unwrap_or(&Vec::new()) {
         let id = c["id"].as_str().expect("closure id");
@@ -392,11 +386,7 @@ fn superseded_vector_files_are_gone_and_the_readme_names_no_retired_term() {
 fn vectors_hold() {
     let doc = load(VECTORS);
     assert_eq!(doc.versions.len(), 17);
-    assert_eq!(
-        doc.closures.len(),
-        12 + 1,
-        "12 closures plus 1 inline validTo"
-    );
+    assert_eq!(doc.closures.len(), 13);
     assert!(doc.cases.len() >= 41);
     let bad = failing(&doc, |t, r| state(&doc, t, r));
     assert!(bad.is_empty(), "cases failing: {bad:#?}");
@@ -606,4 +596,151 @@ fn civil_from_days(z: i64) -> (i64, i64, i64) {
     let d = doy - (153 * mp + 2) / 5 + 1;
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     (if m <= 2 { y + 1 } else { y }, m, d)
+}
+
+// ---- The RDF binding: fixture-v3.ttl ----------------------------------------
+
+type Record = (String, Vec<(String, String)>);
+
+/// The fixture's subject blocks: `(subject, [(predicate, object)])`. The fixture
+/// is written one `predicate object ;` per line, so a line reader is enough; this
+/// is not a Turtle parser.
+fn fixture_records() -> Vec<Record> {
+    let mut out: Vec<Record> = Vec::new();
+    for block in read("fixture-v3.ttl").split("\n\n") {
+        let lines: Vec<&str> = block
+            .lines()
+            .filter(|l| !l.trim_start().starts_with('#') && !l.starts_with("@prefix"))
+            .filter(|l| !l.trim().is_empty())
+            .collect();
+        let Some(first) = lines.first() else { continue };
+        let subject = first.split_whitespace().next().unwrap().to_string();
+        let mut pairs = Vec::new();
+        for (i, line) in lines.iter().enumerate() {
+            let body = if i == 0 {
+                first[subject.len()..].trim()
+            } else {
+                line.trim()
+            };
+            let body = body.trim_end_matches(['.', ';']).trim();
+            let (p, o) = body.split_once(' ').unwrap();
+            if p == "a" || p == "temporal:closes" {
+                for each in o.split(',') {
+                    pairs.push((p.to_string(), each.trim().to_string()));
+                }
+            } else {
+                pairs.push((p.to_string(), o.trim().to_string()));
+            }
+        }
+        out.push((subject, pairs));
+    }
+    out
+}
+
+fn values<'a>(pairs: &'a [(String, String)], p: &str) -> Vec<&'a str> {
+    pairs
+        .iter()
+        .filter(|(k, _)| k == p)
+        .map(|(_, v)| v.as_str())
+        .collect()
+}
+
+fn stamp(literal: &str) -> &str {
+    literal
+        .strip_suffix("^^xsd:dateTimeStamp")
+        .expect("xsd:dateTimeStamp")
+        .trim_matches('"')
+}
+
+/// The fixture follows the binding for the vectors it renders. A version is a
+/// record with an `rdf:subject`; a closure always has `temporal:validFrom` and
+/// `temporal:recordedFrom`; whether it closes valid time is read from
+/// `temporal:closes`, and a recorded-only closure repeats the version's start.
+#[test]
+fn the_fixture_follows_the_binding_for_the_vectors_it_renders() {
+    let doc: Value = serde_json::from_str(&read(VECTORS)).unwrap();
+    let records = fixture_records();
+    let versions: Vec<&Record> = records
+        .iter()
+        .filter(|(_, p)| !values(p, "rdf:subject").is_empty())
+        .collect();
+    let closures: Vec<&Record> = records
+        .iter()
+        .filter(|(_, p)| values(p, "a").contains(&"temporal:Closure"))
+        .collect();
+    assert_eq!((versions.len(), closures.len()), (7, 6));
+    for (id, p) in &versions {
+        assert!(values(p, "a").contains(&"prov:Entity"), "{id}");
+        assert!(
+            values(p, "a").contains(&"temporal:TemporalAssertion"),
+            "{id}"
+        );
+        assert!(
+            values(p, "temporal:supersedes").is_empty(),
+            "{id}: only a closure supersedes"
+        );
+    }
+    for (id, p) in &closures {
+        let cid = id.trim_start_matches("fx:");
+        let c = doc["closures"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["id"] == cid)
+            .unwrap_or_else(|| panic!("{cid} is not a vector closure"));
+        assert!(
+            !values(p, "a").contains(&"prov:Entity"),
+            "{cid}: a closure is not a version"
+        );
+        assert!(
+            values(p, "a").contains(&"temporal:TemporalAssertion"),
+            "{cid}"
+        );
+        for forbidden in ["rdf:subject", "rdf:predicate", "rdf:object"] {
+            assert!(values(p, forbidden).is_empty(), "{cid}: reifies nothing");
+        }
+        let closes: BTreeSet<&str> = values(p, "temporal:closes").into_iter().collect();
+        let want: BTreeSet<&str> = c["closes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|k| match k.as_str().unwrap() {
+                "valid" => "temporal:ValidTime",
+                _ => "temporal:RecordedTime",
+            })
+            .collect();
+        assert_eq!(closes, want, "{cid}: clocks");
+        let version = c["version"].as_str().unwrap();
+        assert_eq!(
+            values(p, "temporal:supersedes"),
+            vec![format!("fx:{version}")]
+        );
+        let source = doc["versions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["id"] == version)
+            .unwrap();
+        // validFrom is always present: the end if ValidTime is closed, else the
+        // closed version's own start.
+        let valid_from = stamp(values(p, "temporal:validFrom")[0]);
+        let expected = if closes.contains("temporal:ValidTime") {
+            c["validUntil"].as_str().unwrap()
+        } else {
+            source["validFrom"].as_str().unwrap()
+        };
+        assert_eq!(valid_from, expected, "{cid}: validFrom");
+        assert_eq!(
+            stamp(values(p, "temporal:recordedFrom")[0]),
+            c["recordedAt"].as_str().unwrap(),
+            "{cid}: recordedFrom"
+        );
+    }
+    // Counting versions by a time predicate would count the closures as well.
+    let by_time = records
+        .iter()
+        .filter(|(_, p)| !values(p, "temporal:validFrom").is_empty())
+        .count();
+    assert_eq!(by_time, 13, "versions and closures share validFrom");
+    assert_ne!(by_time, versions.len());
 }

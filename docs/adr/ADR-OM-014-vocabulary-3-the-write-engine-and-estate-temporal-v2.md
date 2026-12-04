@@ -425,38 +425,55 @@ bitemporal cases were merged as its PR #6.
 
 **What changed here (0.15.0):**
 
-- *Emission, vocabulary 3 only.* The `temporal:` namespace constant is
-  `https://w3id.org/agent-memory/temporal#`. Vocabulary 2 output is
-  byte-identical to 0.14.0. The terms emitted are still `temporal:validFrom`
-  and `temporal:validUntil`, on a page's class, on `owl:Axiom` annotations of
-  open statements, and on the `rdf:Statement` records of `data/history.ttl`.
-  Upstream defines both with domain `temporal:TemporalAssertion` as datatype
-  properties; ontomark uses them on classes, axioms and untyped statements and
-  declares them `owl:AnnotationProperty`. That use is outside the stated
-  domain and is not conformant to the shapes: the published ontology file is a
-  static projection, not a record store. It is unchanged here, and the contract
-  below is where conformance is claimed.
-- *Context.* `context/v4.jsonld` published the old IRIs and cannot change its
-  bytes, so version 5 (`context/v5.jsonld`, `ns/v5.jsonld`) carries the new ones
-  and is the only context a version 3 vocabulary builds. Version 4 is no longer
-  built: nothing in this repository reads it after the move, and keeping it
-  would keep the placeholder IRI in code. A document that cites it can no
-  longer dereference it once the site is redeployed. `m0002` writes v5 into a
-  migrated vocabulary.
-- *Contract `estate-temporal-v3`.* The v2 rule, versions, closures, cases and
-  answers, unchanged; the binding is memory-ontology's. A version is a
-  `temporal:TemporalAssertion` with classic reification. A closure is a
-  `temporal:Closure` that names the version it ends with `temporal:supersedes`
-  and the clock with `temporal:closes`, carries its end as its own
-  `temporal:validFrom` and its recorded time as `temporal:recordedFrom`. The
-  retired terms are `dl:Closure`, `dl:closesVersion`, `dl:closes`,
-  `dl:validUntil` and every `http://nova.dev/` IRI; `dl:reason` stays. Ids do
-  not change, because the hash inputs are the short clock names and no IRI of
-  either namespace.
-- *Conformance.* The README now claims conformance to upstream's temporal
-  shapes at `v0.4.0` for data written this way, shown by
-  `conformance/temporal/fixture-v3.ttl` validated with Jena's `shacl`, with three
-  damaged copies failing as they should. The check is manual and not in CI.
+- *Emission, vocabulary 3 only.* The compiler no longer uses memory-ontology's
+  `temporal:validFrom` and `temporal:validUntil`. Upstream gives both the domain
+  `temporal:TemporalAssertion` (and declares them datatype properties), so a
+  reasoner that read them on a published class, an `owl:Axiom` annotation or a
+  `data/history.ttl` statement would type each as an assertion record, and a
+  merge with upstream's ontology would use one IRI as an annotation and a
+  datatype property, which is not OWL 2 DL. A page's authored time is
+  `vc:validFrom` and `vc:validUntil` in the vocabulary namespace, declared in
+  `data/ontology.ttl` as annotation properties with a label and a comment
+  (version 2 output is byte-identical). `temporal:` terms are used only on
+  assertion-versions and closures, in the contract. This revises the first
+  draft of this amendment, which kept the `temporal:` pair on classes.
+- *Context.* `context/v4.jsonld` published the placeholder IRIs and cannot
+  change its bytes, so version 5 (`context/v5.jsonld`, `ns/v5.jsonld`) is the
+  only context a version 3 vocabulary builds; it maps `validFrom` and
+  `validUntil` to the `vc:` terms and has no `temporal` prefix. Version 4 is no
+  longer built: nothing in this repository reads it after the move, and keeping
+  it would keep the placeholder IRI in code. A copy of a page that cites it can
+  no longer dereference it once the site is redeployed. `m0002` writes v5 into a
+  migrated vocabulary. No `http://nova.dev/` string remains in ontomark's
+  code, output or fixtures; none is needed for detection here.
+- *Contract `estate-temporal-v3`.* The v2 rule, versions, cases and answers,
+  unchanged, with memory-ontology's binding. v2's inline `validTo` shorthand is
+  gone: the v1 version's close is the explicit closure `c13` (17 versions, 13
+  closures, 41 cases), so no v3 reader supports the retired form. A version is a
+  `prov:Entity` and `temporal:TemporalAssertion` with classic reification and is
+  recognised by `rdf:subject`. A closure is a `temporal:Closure` (never a
+  `prov:Entity`) that names the version with `temporal:supersedes` and the clock
+  with `temporal:closes`, and always carries `temporal:validFrom` and
+  `temporal:recordedFrom`: `validFrom` is the end when it closes valid time and
+  otherwise repeats the closed version's `validFrom`, as upstream's own data
+  does, because upstream's reference query only sees closures that have one.
+  Whether a closure closes valid time is read from `temporal:closes` alone.
+  `recordedFrom` is required by the contract though upstream's shapes make it
+  optional. A replacement is a separate version that does not carry
+  `temporal:supersedes` (upstream would read it as a valid-time close). Retired
+  terms: `dl:Closure`, `dl:closesVersion`, `dl:closes`, `dl:validUntil` and every
+  placeholder IRI; `dl:reason` stays. Ids do not change: the closure hash key
+  `validUntil` is our own JSON key and stays, and no IRI is a hash input.
+- *Conformance.* The README claims that what the writer builds passes upstream's
+  temporal shapes at v0.4.0, shown by `conformance/temporal/fixture-v3.ttl`
+  validated with Jena `shacl` against the temporal and memory shapes merged as
+  upstream's `tests/run.sh` does, with three damaged copies failing as they
+  should. It does not claim this for data read back from a store: Oxigraph 0.4
+  returns `xsd:dateTimeStamp` as `xsd:dateTime`, which the shapes reject. The
+  check is manual and not in CI; a test reads the fixture and checks it against
+  the vectors.
+- *Upstream.* Temporal vocabulary version 0.3.0, repository release v0.4.0,
+  commit `f548c91`.
 - *Files.* `vectors-v3.json` replaces `vectors.json` and `vectors-v2.json`,
   which are deleted. Its pin is in the README and in
   `temporal_contract.rs::pin_matches_file_and_readme`.
@@ -516,17 +533,21 @@ Evidence from the implementers that this record relies on but did not re-run
 With `CARGO_TARGET_DIR=wt/.target-move-ontomark`: `cargo fmt --all -- --check`,
 `cargo clippy --workspace --all-targets -- -D warnings` and
 `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps` are clean;
-`cargo test --workspace` gave 1,378 passed, 0 failed and 9 ignored; both wasm32
-release builds and the two `ontomark-compile` feature runs CI makes pass.
-`temporal_contract` pins `vectors-v3.json` and checks that v1 and v2 are gone.
-The conformance fixture validates against upstream's shapes at v0.4.0 with Jena
-`shacl` (`sh:conforms true`), and three damaged copies fail with the shapes'
-own messages. On the live visionGraph tree, `validate --vault all`,
+`cargo test --workspace` gave 1,379 passed, 0 failed and 9 ignored; both wasm32
+release builds and the two `ontomark-compile` feature runs CI makes pass (829 and
+706 tests). `temporal_contract` pins `vectors-v3.json`, checks that v1 and v2 are
+gone, and checks `fixture-v3.ttl` against the vectors. The fixture validates
+against upstream's temporal and memory shapes at v0.4.0 with Jena `shacl`
+(`sh:conforms true`), and three damaged copies fail with the shapes' own
+messages. On the live visionGraph tree, `validate --vault all`,
 `conflicts --vault knowledge` and `repair bodies --vault all --check` give
 byte-identical output from the 0.14.0 and 0.15.0 builds. A full build of that
 vault with both differs in six files: the two generation files, the two index
-files that carry a timestamp, `data/ontology-inferred.ttl` (a timestamp),
-and `data/ontology.ttl` (the two declarations of `temporal:validFrom` and
-`validUntil` and the ontology digest that follows from them); `context/v4.jsonld`
-and `ns/v4.jsonld` are replaced by `context/v5.jsonld` and `ns/v5.jsonld`,
-whose only other difference is the `temporal` line.
+files that carry a timestamp, `data/ontology-inferred.ttl` (a timestamp) and
+`data/ontology.ttl` (the two annotation-property declarations, now `vc:` terms
+with a label and a comment, and the ontology digest that follows);
+`context/v4.jsonld` and `ns/v4.jsonld` are replaced by `context/v5.jsonld` and
+`ns/v5.jsonld`, which differ only in the `temporal` prefix and the two
+`validFrom`/`validUntil` mappings (now `vc:`). `conformance/fixtures/estate-small`
+built as vocabulary 1 and as vocabulary 2 with both binaries differs only in the
+`"version"` line of the two generation files.
