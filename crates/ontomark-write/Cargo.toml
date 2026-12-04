@@ -1,7 +1,7 @@
 [package]
 name = "ontomark-write"
 description = "The headless write engine for ontomark working-memory pages: one validated, lossless, atomic write path for create, patch, review transitions and supersession (vocabulary 3, ADR-VG-012 section 9 and ADR-VG-013)"
-version = "0.1.0"
+version = "0.1.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
