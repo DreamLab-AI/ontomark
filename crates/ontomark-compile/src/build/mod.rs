@@ -951,7 +951,13 @@ pub fn run_with(
         reason::inferred_turtle(profile, &reasoning, &generated),
     );
 
-    let scaffold = indexes::scaffold_index(&corpus, &structural, &backlinks, &generated);
+    let scaffold = indexes::scaffold_index_with_aliases(
+        &corpus,
+        &structural,
+        &backlinks,
+        &aliases,
+        &generated,
+    );
     staged.add("data/scaffold-index.json", to_compact(&scaffold)?);
     let prose = indexes::prose_index(&corpus, &generated);
     staged.add("data/prose-index.json", to_default_utf8(&prose)?);

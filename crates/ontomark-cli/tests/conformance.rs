@@ -158,7 +158,10 @@ fn legacy_payload(path: &str, bytes: &[u8]) -> Vec<u8> {
     if path == "data/scaffold-index.json" {
         let mut value: serde_json::Value = serde_json::from_slice(bytes).unwrap();
         for entry in value["classes"].as_object_mut().unwrap().values_mut() {
-            for key in ["generated", "verified", "review_binding"] {
+            // Keys the legacy build never wrote: the provenance additions, and
+            // `al`, the aliases a class is listed with since 2026-12-18. Each is
+            // additive, so what remains must still equal the legacy bytes.
+            for key in ["generated", "verified", "review_binding", "al"] {
                 entry.as_object_mut().unwrap().remove(key);
             }
         }

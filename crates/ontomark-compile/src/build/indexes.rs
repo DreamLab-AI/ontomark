@@ -87,7 +87,10 @@ fn truncate_chars(s: &str, cap: usize) -> String {
     }
 }
 
-/// Build the `scaffold-index.json` document.
+/// Build the `scaffold-index.json` document without aliases.
+///
+/// This is [`scaffold_index_with_aliases`] with no alias map: no class carries
+/// an `al` key, and the document is what this function has always produced.
 ///
 /// `generated` is supplied by the caller so the emitter itself is pure and the
 /// golden test can pin the timestamp.
@@ -97,6 +100,31 @@ pub fn scaffold_index(
     corpus: &Corpus,
     closure: &Closure,
     backlinks: &HashMap<String, Vec<String>>,
+    generated: &str,
+) -> Value {
+    scaffold_index_with_aliases(corpus, closure, backlinks, &HashMap::new(), generated)
+}
+
+/// Build the `scaffold-index.json` document, listing each class's aliases.
+///
+/// `aliases` maps a page id to that page's `aliases` frontmatter. A class with
+/// any gains an `al` array after `bl`: the aliases in page order, trimmed, with
+/// blanks, repeats and the class's own title removed. A class with none has no
+/// `al` key, so a corpus without aliases yields the same bytes as
+/// [`scaffold_index`]. `al` is an extension key of the scaffold-v1 envelope:
+/// a reader finds it in [`crate::bundle::ClassEntry::extensions`], and the
+/// version stays 1 because a reader that ignores it loses nothing it had.
+///
+/// A consumer matching prompts against the index can then find a class by a
+/// synonym. Titles alone left a lexical matcher silent on 14 of 92 tasks in
+/// one measured study (Loom, KramaBench, 2026-12-18).
+#[must_use]
+#[allow(clippy::implicit_hasher)]
+pub fn scaffold_index_with_aliases(
+    corpus: &Corpus,
+    closure: &Closure,
+    backlinks: &HashMap<String, Vec<String>>,
+    aliases: &HashMap<String, Vec<String>>,
     generated: &str,
 ) -> Value {
     let mut candidates: Vec<&ClassRecord> = corpus.public_classes().collect();
@@ -159,6 +187,17 @@ pub fn scaffold_index(
                 .map(|v| v.iter().take(BACKLINK_CAP).cloned().collect::<Vec<_>>())
                 .unwrap_or_default()),
         );
+        let mut al: Vec<&str> = Vec::new();
+        for alias in aliases.get(&record.page_id).map_or(&[][..], Vec::as_slice) {
+            let alias = alias.trim();
+            if !alias.is_empty() && alias != title && !al.contains(&alias) {
+                al.push(alias);
+            }
+        }
+        if !al.is_empty() {
+            // An empty list MUST be omitted, as empty relation lists are.
+            entry.insert("al".into(), json!(al));
+        }
         entry.extend(record.attestations.clone());
         entry.insert("review_binding".into(), json!({"current": record.certification.current, "stale": record.certification.stale, "unbound": record.certification.unbound}));
         classes.insert(slug, Value::Object(entry));
@@ -450,6 +489,66 @@ mod tests {
             records,
             by_class_slug,
         }
+    }
+
+    #[test]
+    fn scaffold_lists_aliases_and_omits_the_key_when_there_are_none() {
+        let a = record("Potassium", true);
+        let b = record("Sodium", true);
+        let mut aliases = HashMap::new();
+        aliases.insert(
+            a.page_id.clone(),
+            vec![
+                " Kalium ".to_owned(),
+                "Potassium".to_owned(),
+                String::new(),
+                "Kalium".to_owned(),
+                "K".to_owned(),
+            ],
+        );
+        aliases.insert(b.page_id.clone(), vec!["Sodium".to_owned()]);
+        let corpus = corpus_of(vec![a, b]);
+        let doc = scaffold_index_with_aliases(
+            &corpus,
+            &Closure::default(),
+            &HashMap::new(),
+            &aliases,
+            "T",
+        );
+        assert_eq!(doc["classes"]["potassium"]["al"], json!(["Kalium", "K"]));
+        // Only its own title: nothing to list, so no key.
+        assert!(doc["classes"]["sodium"].get("al").is_none());
+
+        // Without an alias map the document is byte-for-byte the old one.
+        let plain = scaffold_index(&corpus, &Closure::default(), &HashMap::new(), "T");
+        let empty = scaffold_index_with_aliases(
+            &corpus,
+            &Closure::default(),
+            &HashMap::new(),
+            &HashMap::new(),
+            "T",
+        );
+        assert_eq!(plain.to_string(), empty.to_string());
+        assert!(!plain.to_string().contains("\"al\""));
+    }
+
+    #[test]
+    fn scaffold_aliases_reach_a_reader_as_an_extension_key() {
+        let a = record("Potassium", true);
+        let mut aliases = HashMap::new();
+        aliases.insert(a.page_id.clone(), vec!["Kalium".to_owned()]);
+        let doc = scaffold_index_with_aliases(
+            &corpus_of(vec![a]),
+            &Closure::default(),
+            &HashMap::new(),
+            &aliases,
+            "T",
+        );
+        let index: crate::bundle::ScaffoldIndex = serde_json::from_value(doc).unwrap();
+        assert_eq!(
+            index.classes["potassium"].extensions["al"],
+            json!(["Kalium"])
+        );
     }
 
     #[test]
