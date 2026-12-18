@@ -232,7 +232,7 @@ against `git diff 59e3099..32b3aac` over the governed paths, claim by claim.
      uses one (grep at this revision); a downstream reader must call the
      `_under` forms.
    - `ingest_and_compile_agree_on_human_actors`
-     (`crates/ontomark-cli/tests/conformance.rs:356`) pins only the prefix rule.
+     (`crates/ontomark-cli/tests/conformance.rs:359`) pins only the prefix rule.
      Roster humanness is pinned by `attribution.rs`'s unit tests and by
      `vocab_v3.rs::an_instrument_key_does_not_certify_and_an_empty_stamp_is_an_error`.
 2. **Ingest never adds a value to a certified key: holds.** `accept` and the

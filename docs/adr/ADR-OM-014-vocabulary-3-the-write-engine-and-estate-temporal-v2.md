@@ -89,7 +89,9 @@ leaves.
   vocabulary 1 fixture) is checked by
   `conformance.rs::build_retains_legacy_bytes_except_versioned_provenance_additions`
   and `verbs_print_the_same_bytes_and_exit_codes`. The fixture and the test are
-  unchanged since 59e3099 and pass at 32b3aac. `vocab_v3.rs` has two tests:
+  unchanged since 59e3099 and pass at 32b3aac. (0.16.0, 2026-12-18: the test
+  also strips the scaffold index's additive `al` alias key before comparing;
+  the fixture is unchanged.) `vocab_v3.rs` has two tests:
   `the_fixture_vault_exercises_every_v3_code` asserts the 43 v3 codes fire, and
   `the_same_vault_under_version_2_reports_none_of_them` asserts that no v3 code
   except `INVALID_STAMP` fires under version 2. It allows `INVALID_STAMP` but
