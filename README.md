@@ -142,7 +142,7 @@ Each crate has a README and full rustdoc with executable examples. Read them in 
 | [ontomark-ngg1](crates/ontomark-ngg1) | 0.1.0 | The shared binary graph format and its zero-copy reader. |
 | [ontomark-profile-estate](profiles/estate) | 0.16.0 | The DreamLab estate's rules as data; most users want `--profile generic` and never depend on it. |
 | [ontomark-wasm](crates/ontomark-wasm) | release asset | The worker-friendly engine protocol: index, update, classify, query, patch, ingest. |
-| [ontomark-write](crates/ontomark-write) | not published | The headless write engine: lossless patches, stamps and clocks, the vocabulary 3 review lifecycle, and validation before every write; no I/O in its core, so it builds for `wasm32`. The CLI writes through it; the Obsidian plugin does not yet. |
+| [ontomark-write](crates/ontomark-write) | 0.1.2 | The headless write engine: lossless patches, stamps and clocks, the vocabulary 3 review lifecycle, and validation before every write; no I/O in its core, so it builds for `wasm32`. The CLI writes through it; the Obsidian plugin does not yet. |
 | [ontomark](crates/ontomark-cli) | 0.16.0 | The installable CLI: `cargo install ontomark`. `ontomark ingest` turns external sources into a `vault propose` bundle. |
 | [ontomark-ingest-bench](crates/ontomark-ingest-bench) | not published | The labelled extraction benchmark: grounding, model and Jev arms, selective-risk curves. |
 | [ontomark-graph](packages/graph) | [0.4.0](https://github.com/DreamLab-AI/ontomark/releases/tag/ontomark-graph-v0.4.0) | The shared offline graph renderer for desktop and web hosts, with a host-side layout driver. |
