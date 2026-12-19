@@ -84,7 +84,7 @@ Every arrow out of the CLI carries a **generation**: `<prefix>@<commit>` (`visio
 | DreamLab authoring vault | Private source of the published corpus. Its publishing workflow pins Ontomark; public data is distributed through [knowledgeGraph](https://github.com/DreamLab-AI/knowledgeGraph). |
 | [loom](https://github.com/DreamLab-AI/loom) | The Ontology Loom: serves the reasoned closure, SPARQL and grounded answers over a published generation. |
 | [VisionClaw](https://github.com/DreamLab-AI/VisionClaw) | The XR/GPU knowledge-graph application. Consumes the machine-scope bundle for its force layout. |
-| [agentbox](https://github.com/DreamLab-AI/agentbox) | The agent runtime. Bakes the released CLI and routes the grounding skill through it. |
+| agentbox (now a private repository; its public successor is [Stratum](https://github.com/DreamLab-AI/stratum)) | The agent runtime. Bakes the released CLI and routes the grounding skill through it. |
 
 ### Vault layout
 
