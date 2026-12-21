@@ -18,7 +18,7 @@ or take the static Linux x86-64 binary from a
 [GitHub release](https://github.com/DreamLab-AI/ontomark/releases):
 
 ```bash
-V=0.4.0
+V=0.16.0
 curl -fLO https://github.com/DreamLab-AI/ontomark/releases/download/v$V/ontomark-x86_64-unknown-linux-gnu
 curl -fLO https://github.com/DreamLab-AI/ontomark/releases/download/v$V/ontomark-x86_64-unknown-linux-gnu.sha256
 sha256sum --check ontomark-x86_64-unknown-linux-gnu.sha256
@@ -83,6 +83,11 @@ name, so a vault at `~/Vaults/Notes` produces `Notes@<sha>`.
 | `build --out DIR` | The publication build. `--scope machine` writes the machine bundle (knowledge plus the working vault's public notes as plain records, no `publish/`); `--with-rvdb` adds embedded records; `--publish-out` stages the Markdown elsewhere; `--certificate-out DIR` also writes the RDFS derivation certificate of the published graph (`oo-cert/1`), refused with exit 2 if it does not cover the classifier's closure (ADR-OM-009). |
 | `find`, `retrieve`, `tree` | Title and alias search; expansion from seed pages along declared edge types; the taxonomy tree beneath a page. |
 | `edit`, `create`, `apply` | Guarded writes: a frontmatter edit with a declared blast radius, a new page from a staged file, a human-approved `kind: amend` proposal. |
+| `memory` | Working-memory pages through the write engine: create, review transitions, disputes and supersession. |
+| `review-binding` | Computes a content binding for a human review; never writes a stamp. |
+| `ground` | Grades how much of a question the knowledge vault covers: grounded, unclear or uncovered. |
+| `private-set --out FILE` | Writes the slugs, names and identifiers of every page that is not public, for a check of the rendered site. The file is private; nothing is printed. |
+| `retired` | The list of retired non-public pages (`ontology/retired-pages.yaml`). |
 | `repair bodies\|fences` | Logseq outliner bodies to Obsidian Markdown; unmatched code fences. |
 | `migrate list\|plan\|apply\|rollback\|status` | Registry-driven, journalled, reversible corpus migrations. |
 | `ingest --source <path\|url> (--target <note>\|--discover) --endpoint <url> --model <name>` | External sources to a proposal bundle (`manifest/` for `vault propose --diff`, `evidence.json` with quotes and spans). Local-only endpoint unless `ONTOMARK_JEV_ALLOW_CLOUD=1`; `--budget-calls`, `--budget-chars`, response cache, `--plan-only`. Exit 0 done, 1 endpoint failed, 2 refused. |
@@ -96,9 +101,11 @@ Every verb takes `--json`; `--vault knowledge|working|all` selects the roles
 | --- | --- |
 | `0` | Success. |
 | `1` | A failed check (validation errors, a failing gate or conflict) or an execution error. |
-| `2` | A refusal or an invalid request: a credential on a page selected for publication, two artefacts claiming one output path, an unsatisfiable class, a definition the reasoner would not finish on, a `--scope machine` build asked for with something it cannot honour, a vault role the layout does not have, a `create`/`apply` whose guards refuse the write, or an unknown `--vault`, `--scope`, `--tier` or `--severity` value. Refusals name what they refused and write nothing. |
+| `2` | A refusal or an invalid request: a credential on a page selected for publication, two artefacts claiming one output path, an unsatisfiable class, a definition the reasoner would not finish on, a `--scope machine` build asked for with something it cannot honour, a vault role the layout does not have, a `create`/`apply` whose guards refuse the write, or an unknown `--vault`, `--scope`, `--tier` or `--severity` value. Refusals name what they refused and write nothing. A build refused for a non-boolean `public:` flag, an identity claimed by a public and a private page, `REDACTION_REFUSED`, `TURTLE_INVALID` or a context that does not match its pin exits `1`, and writes no bundle either. |
 
 ## What a public page publishes about a private one
+
+Release 0.16.0 does not have the rules in this section. It rewrites private names in free text, and it has no `private-set` command, no `--publication` flag, no context pins and no Turtle parse check. `ontomark --version` prints the version you run.
 
 A page is public only if no field says otherwise: `public` must be the YAML
 boolean `true` wherever it appears, `visibility` must be `public` wherever it

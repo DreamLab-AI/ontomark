@@ -1,5 +1,10 @@
 # Machine-scope bundle: implementation brief (2026-10-12)
 
+> Historical brief. Since 21 December 2026 private names in free text are not
+> masked (only references are removed), and `content_digest` covers the
+> published staged pages and the vocabulary, so a machine build and a
+> `--vault all` build are not expected to share it.
+
 Status: locked after advisor review (ADR-2134 checkpoint). Decisions D1–D4 below
 are defaults taken by the implementer under the owner's standing instruction and
 are recorded in ADR-OM-005; each is reversible.

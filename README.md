@@ -79,7 +79,7 @@ Every arrow out of the CLI carries a **generation**: `<prefix>@<commit>` (`visio
 
 | Repository | Role |
 | --- | --- |
-| **ontomark** (here) | The engine: crates, CLI, wasm build, estate profile. The only producer of published bundles. |
+| **ontomark** (here) | The engine: crates, CLI, wasm build, estate profile. The producer of the public site's bundles and of the shared context files. VisionClaw's `vault` still builds its own ontology release. |
 | [ontomark-obsidian](https://github.com/DreamLab-AI/ontomark-obsidian) | The desktop plugin. Embeds the wasm engine; offline by default; one optional network call for assisted ingest. |
 | DreamLab authoring vault | Private source of the published corpus. Its publishing workflow pins Ontomark; public data is distributed through [knowledgeGraph](https://github.com/DreamLab-AI/knowledgeGraph). |
 | [loom](https://github.com/DreamLab-AI/loom) | The Ontology Loom: serves the reasoned closure, SPARQL and grounded answers over a published generation. |
@@ -120,7 +120,7 @@ chmod +x ontomark-x86_64-unknown-linux-gnu && ./ontomark-x86_64-unknown-linux-gn
 | `edit`, `create`, `apply`, `memory` | Page writes through the one write engine ([`ontomark-write`](crates/ontomark-write)): lossless always; under vocabulary 3 every write is validated before anything is written, and working-page writes are also stamped (`create` and `apply` keep their own validation and only commit through the engine). `memory` carries the working-memory lifecycle (create, approve, confirm, send back, withdraw, archive, disputes) ([ADR-OM-014](docs/adr/ADR-OM-014-vocabulary-3-the-write-engine-and-estate-temporal-v2.md)). |
 | `ingest` | External sources (files, web pages) to a `vault propose` bundle: a local model names values and quotes evidence, the page is patched in a manifest, nothing is written to the vault (ADR-OM-010). |
 
-Exit codes are a contract: `0` success, `1` failure, `2` a *refusal* (a credential in published content, an identity collision, an unsatisfiable corpus, a closure its certificate does not cover, a non-boolean `public:` flag, an unknown `--tier`, a scope conflict). Refusals name what they refused.
+Exit codes are a contract. `0`: success. `1`: a failed check or an error. `2`: a credential on a page selected for publication, two artefacts claiming one output path, an unsatisfiable class or a definition the reasoner would not finish on, a closure its certificate does not cover, a scope or vault-role conflict, or an invalid argument. Other refusals exit `1`: a non-boolean `public:` flag, an identity claimed by a public and a private page, `REDACTION_REFUSED`, `TURTLE_INVALID` and a context that does not match its pin. No refusal writes a bundle.
 
 `--repo` names either a plain Obsidian vault (no `ontology/` folder; the generic profile applies) or an estate-shaped repository holding `ontology/vocabulary.yaml`, where the [estate profile](profiles/estate) is the default and `--profile generic|PATH` overrides it. The [CLI README](crates/ontomark-cli/README.md) has the verbs, exit codes and layout in full.
 
@@ -183,7 +183,7 @@ Version 0.6.0 adds an RDFS derivation certificate and consequence-delta support 
 
 This is experimental software. The reasoner implements a subset of OWL 2 EL and reports unsupported constructs explicitly; dropped existential restrictions make a classification incomplete ([ADR-OM-004](docs/adr/ADR-OM-004-owl2-el-as-the-local-reasoning-profile.md) records why EL, and how non-EL is named rather than dropped). The native publication compiler retains its legacy estate profile semantics while using the shared reasoner; typed in-memory projection is available through the compiler's `model-projection` feature.
 
-Turtle, JSON-LD, SHACL, SKOS, PROV-O and Dublin Core form the publication surface. Public projections omit private content and sanitise links to private targets. Conformance and privacy tests record the supported behaviour; no claim of complete OWL 2 EL or universal standards conformance is made. The NGG1 graph format collapses named relations to one edge type; per-relation edges need a format bump.
+Turtle, JSON-LD, SHACL, SKOS, PROV-O and Dublin Core form the publication surface. Public outputs leave out private pages and remove references to them: links, embeds, identifiers and relation entries. Free text is published as written, so a private page's name typed as plain words appears in it; `validate` warns about exact matches. (Release 0.16.0 behaves differently: see [the CLI README](crates/ontomark-cli/README.md#what-a-public-page-publishes-about-a-private-one).) Conformance and privacy tests record the supported behaviour; no claim of complete OWL 2 EL or universal standards conformance is made. The NGG1 graph format collapses named relations to one edge type; per-relation edges need a format bump.
 
 ## Project documentation
 
