@@ -98,6 +98,7 @@ fn engine_asserted() -> BTreeSet<String> {
     let loaded = engine.handle(Request::Load {
         generation: 1,
         profile: ProfileId::Generic,
+        vault: Default::default(),
         files,
     });
     assert!(loaded.ok, "{:?}", loaded.error);

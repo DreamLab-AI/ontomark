@@ -47,14 +47,65 @@ pub enum ProfileId {
 }
 
 impl ProfileId {
-    /// The profile's vocabulary.
+    /// The profile's vocabulary for a vault of unknown kind
+    /// ([`VaultKind::Unknown`]): the entry point that predates
+    /// [`Self::profile_in`], and the safe one. See [`VaultKind`].
     #[must_use]
     pub fn profile(self) -> &'static Profile {
-        match self {
-            Self::Generic => &GENERIC,
-            Self::Estate => &ESTATE,
+        self.profile_in(VaultKind::Unknown)
+    }
+
+    /// The profile's vocabulary for a vault the caller says is of `vault`
+    /// kind. The kind decides which publication rule judges a page; it is
+    /// never inferred from a page's path.
+    #[must_use]
+    pub fn profile_in(self, vault: VaultKind) -> &'static Profile {
+        match (self, vault) {
+            (Self::Generic, _) => &GENERIC,
+            (Self::Estate, VaultKind::Unknown) => &ESTATE_UNKNOWN,
+            (Self::Estate, VaultKind::Knowledge) => &ESTATE_KNOWLEDGE,
+            (Self::Estate, VaultKind::Working) => &ESTATE_WORKING,
+            (Self::Estate, VaultKind::Repository) => &ESTATE_REPOSITORY,
         }
     }
+}
+
+/// What the host opened, which decides how a page is judged public.
+///
+/// The estate has two vaults, `knowledge/` and `working/`, each with its own
+/// `.obsidian`, and a host (the Obsidian plugin) may open either alone or the
+/// repository root that holds both. A page's path inside a vault does not say
+/// which vault it is in (`Note.md` is a path in both), so **the caller must
+/// say** what it opened; the engine never guesses it from the path.
+///
+/// | Kind | Wire | A page is public when |
+/// |---|---|---|
+/// | [`Knowledge`](Self::Knowledge) | `"knowledge"` | `public: true`, and any `visibility` is `public`, at a publishable path in the vault |
+/// | [`Working`](Self::Working) | `"working"` | `visibility: public` is stated, and any `public` is `true` |
+/// | [`Repository`](Self::Repository) | `"repository"` | its first path segment is `knowledge` or `working` (as the repository says) and the page is public under that vault's rule at its path inside it; a page under neither is never public |
+/// | [`Unknown`](Self::Unknown) | absent, or `"unknown"` | it is public under **both** the knowledge rule and the working rule (`public: true` **and** `visibility: public`) |
+///
+/// `Unknown` is what an older host gets by not sending a kind: it fails
+/// closed, so a page that only says `public: true` is not public until the
+/// host says which vault it opened. Under every kind a leading `/` or `./`,
+/// empty segments and `.` segments are ignored, `..` and any other segment
+/// that starts with `.` make the page never public, and case matters
+/// (`Journals/` is not `journals/`).
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum VaultKind {
+    /// The host did not say. The safe reading applies.
+    #[default]
+    Unknown,
+    /// The host opened the knowledge vault itself.
+    Knowledge,
+    /// The host opened the working vault itself.
+    Working,
+    /// The host opened the repository root, which holds `knowledge/` and
+    /// `working/`; the first path segment says which vault a page is in.
+    Repository,
 }
 
 /// The kind of ontology entity a page declares.
@@ -101,6 +152,20 @@ pub struct Profile {
     pub range_keys: &'static [&'static str],
     /// Sub-property keys.
     pub subproperty_keys: &'static [&'static str],
+    /// What the host opened; see [`VaultKind`]. Only the publication rule
+    /// reads it.
+    pub vault: VaultKind,
+    /// Folder names whose pages are never public, at any depth of the page's
+    /// path (the estate's `_misc` and `misc`).
+    pub held_back_dirs: &'static [&'static str],
+    /// The top-level folder of the estate's working vault, when the engine is
+    /// opened at the repository root: a page under it is a version 3 working
+    /// page, public only when it states `visibility: public`.
+    pub working_dir: Option<&'static str>,
+    /// The top-level folder of the estate's knowledge vault, when the engine
+    /// is opened at the repository root: a page's path inside that vault is
+    /// its path without this folder (`knowledge/journals/x.md` is a journal).
+    pub knowledge_dir: Option<&'static str>,
 }
 
 impl Profile {
@@ -155,9 +220,13 @@ static GENERIC: Profile = Profile {
     domain_keys: &["domain"],
     range_keys: &["range"],
     subproperty_keys: &["subproperty-of"],
+    vault: VaultKind::Unknown,
+    held_back_dirs: &[],
+    working_dir: None,
+    knowledge_dir: None,
 };
 
-static ESTATE: Profile = Profile {
+const ESTATE_BASE: Profile = Profile {
     id: ProfileId::Estate,
     type_key: "type",
     iri_key: "resource",
@@ -172,6 +241,24 @@ static ESTATE: Profile = Profile {
     domain_keys: &["domain"],
     range_keys: &["range"],
     subproperty_keys: &["subproperty-of"],
+    vault: VaultKind::Unknown,
+    held_back_dirs: ontomark_parse::visibility::HELD_BACK_DIRS,
+    working_dir: Some("working"),
+    knowledge_dir: Some("knowledge"),
+};
+
+static ESTATE_UNKNOWN: Profile = ESTATE_BASE;
+static ESTATE_KNOWLEDGE: Profile = Profile {
+    vault: VaultKind::Knowledge,
+    ..ESTATE_BASE
+};
+static ESTATE_WORKING: Profile = Profile {
+    vault: VaultKind::Working,
+    ..ESTATE_BASE
+};
+static ESTATE_REPOSITORY: Profile = Profile {
+    vault: VaultKind::Repository,
+    ..ESTATE_BASE
 };
 
 const RDFS: &str = "http://www.w3.org/2000/01/rdf-schema#";
@@ -190,6 +277,15 @@ fn def(key: &str, iri: String, form: PredicateForm) -> PredicateDef {
         range: None,
         transitive: false,
     }
+}
+
+/// A page path with a leading `/`, `\\`, `./` and any empty or `.` segment
+/// removed, joined by `/`. `..` is kept, so `publishable_path` refuses it.
+fn normalise(path: &str) -> String {
+    path.split(['/', '\\'])
+        .filter(|part| !part.is_empty() && *part != ".")
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 impl Profile {
@@ -313,10 +409,76 @@ impl ontomark_model::Profile for Profile {
             .unwrap_or_default()
     }
 
+    /// A page's publication judged without its path (the model's
+    /// [`ontomark_model::Profile::is_public`]): the estate's rule under the
+    /// compiler's two YAML readings (`ontomark_parse::agreement`), for the
+    /// profile's [`VaultKind`]. A working vault uses the working rule, a
+    /// knowledge vault the knowledge rule; with no path to tell the vaults of
+    /// a repository root apart, and with an unknown kind, a page must satisfy
+    /// both. A profile with no gate key publishes everything.
     fn is_public(&self, doc: &Document) -> bool {
-        match self.gate_key {
-            None => true,
-            Some(key) => matches!(doc.value(key), Some(Value::Bool(true))),
+        let Some(key) = self.gate_key else {
+            return true;
+        };
+        let rule = |needs_visibility| {
+            ontomark_parse::agreement::is_public(
+                doc,
+                key,
+                Some("visibility"),
+                false,
+                needs_visibility,
+            )
+        };
+        match self.vault {
+            VaultKind::Knowledge => rule(false),
+            VaultKind::Working => rule(true),
+            VaultKind::Repository | VaultKind::Unknown => rule(false) && rule(true),
+        }
+    }
+
+    /// `ontomark_parse::visibility::is_published`, the compiler's rule, at
+    /// the page's path and under the compiler's two YAML readings, for the
+    /// vault kind the caller supplied (see [`VaultKind`]):
+    ///
+    /// * `Knowledge` and `Working`: the path is the page's path in that vault.
+    /// * `Repository`: the first segment (`working_dir` or `knowledge_dir`)
+    ///   names the vault and the rest is the path inside it; any other page
+    ///   is not public.
+    /// * `Unknown`: the page is public only under both rules, at its path
+    ///   as given and at its path without a leading `working_dir` or
+    ///   `knowledge_dir` segment. The kind is never inferred.
+    ///
+    /// The path is normalised first (a leading `/` or `./` changes nothing);
+    /// `..` and any dot-folder are never publishable.
+    fn is_public_at(&self, id: &DocId, doc: &Document) -> bool {
+        let Some(key) = self.gate_key else {
+            return true;
+        };
+        let path = normalise(id.as_str());
+        let published = |inner: &str, needs_visibility| {
+            ontomark_parse::agreement::is_published(
+                inner,
+                self.held_back_dirs,
+                doc,
+                key,
+                Some("visibility"),
+                false,
+                needs_visibility,
+            )
+        };
+        let (first, rest) = path.split_once('/').unwrap_or((path.as_str(), ""));
+        let in_vault = |dir: Option<&str>| dir == Some(first) && !rest.is_empty();
+        match self.vault {
+            VaultKind::Knowledge => published(&path, false),
+            VaultKind::Working => published(&path, true),
+            VaultKind::Repository if in_vault(self.working_dir) => published(rest, true),
+            VaultKind::Repository if in_vault(self.knowledge_dir) => published(rest, false),
+            VaultKind::Repository => false,
+            VaultKind::Unknown => {
+                let both = |p: &str| published(p, false) && published(p, true);
+                both(&path)
+                    && (!(in_vault(self.working_dir) || in_vault(self.knowledge_dir)) || both(rest))
+            }
         }
     }
 
@@ -360,6 +522,91 @@ mod tests {
         assert_eq!(p.kind_of("owl:NamedIndividual"), Some(Kind::Individual));
         assert_eq!(p.kind_of("ObjectProperty"), Some(Kind::Property));
         assert_eq!(p.kind_of("note"), None);
+    }
+
+    #[test]
+    fn the_estate_gate_fails_closed_on_visibility() {
+        use ontomark_model::Profile as _;
+        let p = ProfileId::Estate.profile_in(VaultKind::Knowledge);
+        for (fields, want) in [
+            ("public: true\n", true),
+            ("public: true\nvisibility: public\n", true),
+            ("public: true\nvisibility: private\n", false),
+            ("public: true\nvisibility: shared\n", false),
+            ("public: true\nvisibility: 3\n", false),
+            ("public: \"true\"\n", false),
+            ("visibility: public\n", false),
+        ] {
+            let doc = Document::parse(format!("---\ntype: Class\n{fields}---\n"));
+            assert_eq!(p.is_public(&doc), want, "{fields:?}");
+        }
+    }
+
+    /// The estate engine is held to `conformance/visibility/cases.json`, the
+    /// table the compiler and the ingest profile are held to.
+    /// Opened at the repository root, a knowledge page sits at `<path>` (a
+    /// flat vault) or `knowledge/<path>`, a working page at `working/<path>`.
+    #[test]
+    fn the_estate_engine_reads_publication_as_the_compiler_does() {
+        use ontomark_model::Profile as _;
+        let table: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../conformance/visibility/cases.json"),
+            )
+            .expect("the shared visibility table"),
+        )
+        .expect("JSON");
+        let at = |vault: VaultKind, id: &str, doc: &Document| {
+            ProfileId::Estate
+                .profile_in(vault)
+                .is_public_at(&DocId::new(id), doc)
+        };
+        for case in table["cases"].as_array().expect("cases") {
+            let path = case["path"].as_str().expect("path");
+            let fields = case["fields"].as_str().expect("fields");
+            let want = case["public"].as_bool().expect("public");
+            let doc = Document::parse(format!(
+                "---\ntype: Class\nresource: urn:ngm:class:x\n{fields}---\nBody.\n"
+            ));
+            let why = &case["why"];
+            if case["vault"].as_str() == Some("working") {
+                assert_eq!(
+                    at(VaultKind::Working, path, &doc),
+                    want,
+                    "{path} {fields:?}: {why}"
+                );
+                let rooted = format!("working/{path}");
+                assert_eq!(
+                    at(VaultKind::Repository, &rooted, &doc),
+                    want,
+                    "{rooted} {fields:?}: {why}"
+                );
+            } else {
+                assert_eq!(
+                    at(VaultKind::Knowledge, path, &doc),
+                    want,
+                    "{path} {fields:?}: {why}"
+                );
+                let rooted = format!("knowledge/{path}");
+                assert_eq!(
+                    at(VaultKind::Repository, &rooted, &doc),
+                    want,
+                    "{rooted} {fields:?}: {why}"
+                );
+            }
+            // An unknown kind is never wider than either vault's verdict.
+            if want {
+                continue;
+            }
+            for id in [
+                path.to_owned(),
+                format!("working/{path}"),
+                format!("knowledge/{path}"),
+            ] {
+                assert!(!at(VaultKind::Unknown, &id, &doc), "{id} {fields:?}: {why}");
+            }
+        }
     }
 
     #[test]

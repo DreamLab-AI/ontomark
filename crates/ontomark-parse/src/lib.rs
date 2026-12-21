@@ -66,3 +66,8 @@ pub mod certification;
 
 /// Portable build and review metadata.
 pub mod provenance;
+
+pub mod visibility;
+
+#[cfg(feature = "second-reading")]
+pub mod agreement;

@@ -12,7 +12,7 @@ keywords = ["ontology", "owl", "obsidian", "iri", "knowledge-graph"]
 categories = ["data-structures", "text-processing"]
 
 [dependencies]
-ontomark-parse = { workspace = true, features = ["serde"] }
+ontomark-parse = { workspace = true, features = ["serde", "second-reading"] }
 indexmap = { workspace = true }
 serde = { workspace = true }
 thiserror.workspace = true

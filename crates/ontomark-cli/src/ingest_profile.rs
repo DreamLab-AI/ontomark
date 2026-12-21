@@ -76,7 +76,10 @@ pub fn build(vocab: &Vocabulary) -> anyhow::Result<DeclarativeProfile> {
         title_key: "title".into(),
         aliases_key: "aliases".into(),
         public_key: "public".into(),
-        lenient_booleans: true,
+        lenient_booleans: false,
+        visibility_key: Some("visibility".into()),
+        visibility_required: false,
+        held_back_dirs: vec!["_misc".into(), "misc".into()],
         lifecycle_key: "status".into(),
         lifecycle: Vec::new(),
         predicates: relations

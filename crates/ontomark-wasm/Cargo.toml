@@ -14,7 +14,7 @@ categories = ["wasm", "text-processing"]
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-ontomark-parse = { workspace = true, features = ["serde"] }
+ontomark-parse = { workspace = true, features = ["serde", "second-reading"] }
 ontomark-reason = { path = "../ontomark-reason", version = "0.1.2" }
 ontomark-model = { workspace = true }
 ontomark-ingest = { workspace = true }
