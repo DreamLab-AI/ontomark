@@ -35,10 +35,31 @@ ontomark-profile-estate = { path = "../../profiles/estate", version = "0.16.0" }
 anyhow = "1"
 clap = { version = "4.5", features = ["derive", "env"] }
 serde_json = { workspace = true, features = ["preserve_order"] }
+# Writes the draft tombstone list (`retired propose`); already in the graph
+# through ontomark-compile, at this version.
+serde_norway = "0.9.42"
+regex = "1"
 ureq = { version = "2", features = ["json"] }
 
 [lints]
 workspace = true
 
 [dev-dependencies]
+sha2 = { workspace = true }
 tempfile = "3"
+# The adversarial bundle test parses every artefact it checks (Turtle and the
+# staged frontmatter) rather than searching bytes. Both are already in the
+# graph through ontomark-compile, at these versions (oxrdf for the terms).
+oxttl = "0.2.4"
+oxrdf = "0.3.4"
+serde_norway = "0.9.42"
+# The differential check reads every published Markdown text as a tree with
+# the parser and tokenizer the redactor uses (already in the graph through
+# ontomark-compile, at these versions), independently of the redaction.
+pulldown-cmark = { version = "0.13.6", default-features = false }
+html5ever = "0.38"
+regex = "1"
+# Property test: every YAML spelling of the two publication fields reads the
+# same through the compiler, the model and the WASM engine.
+proptest = "1"
+ontomark-wasm = { path = "../ontomark-wasm" }

@@ -60,7 +60,7 @@ use std::process::ExitCode;
 
 use anyhow::Context as _;
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use ontomark_compile::check::{bodies, conflicts, gate, repair, validate};
+use ontomark_compile::check::{bodies, conflicts, gate, private_names, repair, validate};
 use ontomark_compile::input::error::VaultError;
 use ontomark_compile::input::page::{Vault, VaultKind};
 use ontomark_compile::input::promotion::Blocker;
@@ -79,6 +79,7 @@ mod ingest_profile;
 mod jev_create;
 mod memory_cmd;
 mod migrate_cmd;
+mod private_cmd;
 use migrate_cmd::{vault_kinds, VAULT_VALUES};
 use ontomark_compile::{build, reason};
 
@@ -152,6 +153,14 @@ enum Command {
     /// names it mentions: grounded, unclear (ambiguous) or uncovered, with a
     /// coverage ratio. Read-only (ADR-OM-012).
     Ground(ground_cmd::GroundArgs),
+    /// Write the private set (the slugs, names and IRIs of every page that is
+    /// not public, retired pages included) to a file, for a post-render check
+    /// of the published site. PRIVATE: written to `--out` only, never printed.
+    PrivateSet(private_cmd::PrivateSetArgs),
+    /// The tombstone list of retired non-public pages
+    /// (`ontology/retired-pages.yaml`).
+    #[command(subcommand)]
+    Retired(private_cmd::RetiredCommand),
     /// Plan, apply, roll back and inspect corpus migrations (reversible,
     /// idempotent, page-level report).
     Migrate {
@@ -244,6 +253,20 @@ struct ValidateArgs {
     /// Treat warnings as failures.
     #[arg(long)]
     strict: bool,
+    /// Name non-public pages: the page of each issue found on one (otherwise
+    /// "a non-public page", its vault and the code), and the private page
+    /// names each `PRIVATE_NAME_IN_PUBLIC_TEXT` warning counts. For a local
+    /// checkout only: validation output can be read beyond the authors (a CI
+    /// log), so by default it names no non-public page.
+    #[arg(long)]
+    show_private_names: bool,
+    /// Judge as the publication build does: an error on a non-public page is
+    /// reported but does not fail (the page is not published, and nothing
+    /// published is built from it). A frontmatter that does not parse still
+    /// fails where the page could be published: its visibility cannot be
+    /// known. In a place that is never published it is only reported.
+    #[arg(long)]
+    publication: bool,
 }
 
 #[derive(Debug, Args)]
@@ -394,6 +417,10 @@ struct GateArgs {
     /// `quick` (validate only) or `full` (+ conflicts + Whelk).
     #[arg(long, default_value = "quick", value_parser = TIER_VALUES)]
     tier: String,
+    /// As `validate --publication`: an error on a non-public page does not
+    /// fail the validate check.
+    #[arg(long)]
+    publication: bool,
 }
 
 #[derive(Debug, Args)]
@@ -483,6 +510,21 @@ fn main() -> ExitCode {
     match run() {
         Ok(code) => code,
         Err(e) => {
+            // A frontmatter that does not parse leaves the page's visibility
+            // unknown: the run stops (fail closed) and, as the page may be
+            // private, its path is printed only on request.
+            let unparsed = e.chain().any(|c| {
+                matches!(
+                    c.downcast_ref::<VaultError>(),
+                    Some(VaultError::Frontmatter { .. })
+                )
+            });
+            if unparsed && !std::env::args().any(|a| a == "--show-private-names") {
+                eprintln!(
+                    "ontomark: MALFORMED_FRONTMATTER: a page's frontmatter does not parse, so whether it is public cannot be known and nothing was done; run again with --show-private-names locally for its path"
+                );
+                return ExitCode::from(1);
+            }
             eprintln!("ontomark: {e:#}");
             // A vault role the layout does not place (`--vault working` on a
             // plain vault) is a refused request, not a failure: exit 2.
@@ -727,11 +769,20 @@ fn run() -> anyhow::Result<ExitCode> {
 
     match &cli.command {
         Command::Migrate { command } => migrate_cmd::run(command, &root, &profile, cli.json),
+        Command::PrivateSet(args) => {
+            private_cmd::private_set(args, &root, &profile, &vocab)?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Retired(private_cmd::RetiredCommand::Propose(args)) => {
+            private_cmd::propose(args, &root, &profile, &vocab)?;
+            Ok(ExitCode::SUCCESS)
+        }
         Command::Ingest(args) => ingest_cmd::run(args, &root, &vocab, &profile, cli.json),
         Command::Ground(args) => ground_cmd::run(args, &root, &vocab, &profile, cli.json),
         Command::Validate(args) => {
             let mut failed = false;
             let mut reports = serde_json::Map::new();
+            let mut private_name_lists = serde_json::Map::new();
             let selected = load(&root, &profile, &args.selector.kinds())?;
             let v3 = V3Context::load(&root, &profile, &vocab, &selected);
             for vault in &selected {
@@ -743,8 +794,12 @@ fn run() -> anyhow::Result<ExitCode> {
                     &vocab,
                     &v3.siblings(vault, &selected),
                 );
-                failed |=
-                    !report.errors().is_empty() || (args.strict && !report.warnings().is_empty());
+                let blocking = if args.publication {
+                    report.publication_errors()
+                } else {
+                    report.errors()
+                };
+                failed |= !blocking.is_empty() || (args.strict && !report.warnings().is_empty());
                 if !cli.json {
                     println!(
                         "[{}] {} pages, {} with ontology, {} public — {} errors, {} warnings",
@@ -756,12 +811,57 @@ fn run() -> anyhow::Result<ExitCode> {
                         report.warnings().len()
                     );
                     for issue in report.errors().iter().take(30) {
-                        println!("  {issue}");
+                        println!(
+                            "  {}",
+                            issue.shown(vault.kind.role_name(), args.show_private_names)
+                        );
+                    }
+                    if args.publication && blocking.len() < report.errors().len() {
+                        println!(
+                            "  {} error(s) on non-public pages do not fail a publication check",
+                            report.errors().len() - blocking.len()
+                        );
                     }
                 }
+                let shown = if args.show_private_names {
+                    report.detailed()
+                } else {
+                    report.redacted().detailed()
+                };
                 reports.insert(
                     vault.kind.role_name().to_owned(),
-                    serde_json::to_value(report.detailed())?,
+                    serde_json::to_value(shown)?,
+                );
+                if args.show_private_names {
+                    // Asked for explicitly, on a local checkout: the names the
+                    // warnings above count (see `check::private_names`).
+                    let siblings = v3.siblings(vault, &selected);
+                    let mut all: Vec<&Vault> = vec![vault];
+                    all.extend(siblings.vaults.iter().copied());
+                    let links =
+                        ontomark_compile::build::redact::PrivateLinks::new_with(&all, Some(&vocab));
+                    let matcher = private_names::Matcher::new(
+                        &links.private_names(private_names::MIN_NAME_LEN),
+                    )?;
+                    let found = private_names::mentions(vault, &links, Some(&vocab), &matcher);
+                    if !cli.json {
+                        println!(
+                            "  private page names in public text (local output; do not publish):"
+                        );
+                        for m in &found {
+                            println!("    {}:{}: {}", m.path, m.line, m.name);
+                        }
+                    }
+                    private_name_lists.insert(
+                        vault.kind.role_name().to_owned(),
+                        serde_json::to_value(&found)?,
+                    );
+                }
+            }
+            if args.show_private_names {
+                reports.insert(
+                    "private_names".to_owned(),
+                    serde_json::Value::Object(private_name_lists),
                 );
             }
             emit(cli.json, &serde_json::Value::Object(reports), || {})?;
@@ -787,15 +887,21 @@ fn run() -> anyhow::Result<ExitCode> {
                     &vocab,
                     &v3.siblings(vault, &selected),
                 );
-                let graph = (tier == gate::Tier::Full && report.errors().is_empty())
+                let structural_ok = if args.publication {
+                    report.publication_errors().is_empty()
+                } else {
+                    report.errors().is_empty()
+                };
+                let graph = (tier == gate::Tier::Full && structural_ok)
                     .then(|| build::turtle::build_graph(&profile, &corpus, &vocab, false));
-                let verdict = gate::run(
+                let verdict = gate::run_for(
                     &report,
                     &corpus,
                     graph
                         .as_ref()
                         .map(|g| (g, &classifier as &dyn reason::Classifier)),
                     tier,
+                    args.publication,
                 );
                 verdicts.push((vault.kind.role_name(), verdict));
             }

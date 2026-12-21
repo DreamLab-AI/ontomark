@@ -98,6 +98,149 @@ Every verb takes `--json`; `--vault knowledge|working|all` selects the roles
 | `1` | A failed check (validation errors, a failing gate or conflict) or an execution error. |
 | `2` | A refusal or an invalid request: a credential on a page selected for publication, two artefacts claiming one output path, an unsatisfiable class, a definition the reasoner would not finish on, a `--scope machine` build asked for with something it cannot honour, a vault role the layout does not have, a `create`/`apply` whose guards refuse the write, or an unknown `--vault`, `--scope`, `--tier` or `--severity` value. Refusals name what they refused and write nothing. |
 
+## What a public page publishes about a private one
+
+A page is public only if no field says otherwise: `public` must be the YAML
+boolean `true` wherever it appears, `visibility` must be `public` wherever it
+appears, a version 3 working page must state `visibility: public`, and a page
+in a held-back folder (`misc/` or `_misc/` at any depth) is never published.
+Every other page is private.
+
+`build` follows one rule for every output it writes (the staged `publish/`
+pages, the `api/markdown` mirror, both page APIs, OKF, the Turtle and JSON-LD,
+the search, scaffold and prose indexes, the graph tiers and the certificate):
+**no output contains a reference to a private page, and free text is never
+rewritten.** Every output is built from the same cleaned page, so a sentence
+reads the same everywhere it appears.
+
+`build` reads each public page's body as a tree, with a CommonMark parser
+(`pulldown-cmark`, with GFM tables, footnotes, task lists and Obsidian
+wikilinks) and the WHATWG HTML tokenizer (`html5ever`) for raw HTML, never
+line by line. It reads it twice: as Obsidian does, and as the public site
+does (Quartz first deletes `%% … %%` comments outside fenced code, gives a
+callout's title its own line and escapes the pipes of wikilinks in tables,
+then finds wikilinks with its own pattern in the parsed text). A reference
+either reading finds is removed from the source by byte range; every other
+byte is left as written. A reference is removed, or replaced where removing
+it would break the sentence:
+
+| What you wrote in a public page | What is published |
+| --- | --- |
+| `[[Private Page]]`, `[[Private Page#Heading]]`, `[[Private Page#^block]]`, `[[folder/Private Page]]` | `(private link)` |
+| `[[Private Page\|shown text]]` | `shown text`, or `(private link)` if it names the private page in any spelling (case, spacing and punctuation ignored) |
+| `![[Private Page]]` (an embed) | nothing |
+| `[text](Private%20Page.md)`, `[text][ref]`, a link split across lines, `[text](<private page IRI>)`, `[text](obsidian://open?…&file=Private%20Page)` | `text`, or `(private link)` if it is empty or names the page |
+| `![alt](Private%20Page.md)` | nothing |
+| `<urn:…private…>` (an autolink) | `(private link)` |
+| `[[Private\tPage]]`, `[[Private Page?]]`, `[[Private Page.html]]`, `[[Private Page.MD]]`, `[x](../working/Private%20Page.html)`: any spelling the site's slugifier sends to the page | as the plain link |
+| a wikilink to a private page inside code or math | as in prose (readers disagree about where code ends) |
+| a link to a retired page listed in `ontology/retired-pages.yaml` | as a link to a private page |
+| a private page's IRI, a retired page's, or a working page IRI (`urn:visionflow:page:…`) no public page holds, anywhere, code included: in prose, inside emphasis, after `id=`, inside another URL, percent-encoded, or with its scheme and authority in other letter case (or an IRI under it: `…#x`, `…/x`, `…?x`) | `(private link)` in place of the IRI only: the words before it and the sentence punctuation after it stay |
+| a full address of a private page on your own site (`https://your.site/notes/Private-Page`; with or without `www.`, a port or a trailing dot), when the profile lists the site under `publication.site_origins` | as a link to a private page, or `(private link)` where the bare address is written |
+| a link target with invisible characters in it (zero-width, bidirectional or byte-order marks) | as the same link without them |
+| `[label]: Private%20Page.md` (a link definition, also in a quotation or a list, or with its destination on the next line) | the definition is removed |
+| an HTML tag whose URL attribute (`href`, `src`, `xlink:href`, `srcset`, `data`, `poster`, `action`, `cite`, …; quoted, unquoted or spaced) names a private page | the same tag with that value `"#"` |
+| a private page in a reference field (every vocabulary relation, `links`, `superseded-by`) | the entry is removed; an emptied key goes |
+| `defines-as` naming a private page | the whole definition is removed |
+| a `sources` entry citing a private page | the whole entry, and its id in `statements[].sources` |
+| a `statements` or `supersedes` entry naming a private page | the whole entry |
+
+The published text is then read again the same ways; a page that would still
+carry a reference by those readings, or that leaves an HTML tag open where a
+renderer reading on could complete it into one, is refused
+(`REDACTION_REFUSED`, reported by `validate` too) and nothing is written.
+Those readings are ontomark's model of the public readers (Quartz, the
+explorer, Obsidian), and a model can be wrong: an independent review on 21 December 2026
+rendered the output with the corpus's real Quartz and found three kinds of
+construct the earlier model passed and Quartz linked (math, Quartz's anchor
+rewrite, and its slugifier). The renderer is the specification. The check
+that decides runs the real renderer on the real output: the corpus's
+publishing workflow scans the rendered site for any link, index entry or
+identifier of a private page and stops publication on a hit. It gets the
+private names, slugs and IRIs from `ontomark private-set --out FILE`, which
+writes them to a file and never prints them.
+
+Pages that are deleted or renamed stop resolving, so a reference to one would
+be published as written. List retired non-public pages in
+`ontology/retired-pages.yaml` (format in `ontomark_compile::build::retired`;
+it is private data and is never staged); `ontomark retired propose --from A
+--to B --out FILE` drafts entries from the git history, for you to review.
+
+Validation output names no non-public page: an issue on one reads "a
+non-public page" with its vault and code. Run `ontomark validate
+--show-private-names` on your own checkout to see the pages. An error on a
+non-public page does not stop `build` (the page is not published and nothing
+published is built from it), nor `validate --publication` or `gate
+--publication`; a frontmatter that does not parse still stops everything
+where the page could be published, because whether it is public cannot be
+known. In a place that is never published (journals, held-back folders,
+templates, dot folders) it is reported by code and count and stops nothing.
+
+Everything else is published exactly as you wrote it: a public page's title,
+aliases, label, tags and file name, and every word of prose and of every
+free-text field (a source's `locator` and `at`, a stamp's `via`, a summary). A
+private page's **name written as plain words** is free text and is published
+as written, in every output. `build` does not hide it, because hiding a name
+by masking it reveals it by the mask, damages public titles and tags that
+happen to contain the word, and cannot catch every spelling. Instead
+`ontomark validate` warns, as `PRIVATE_NAME_IN_PUBLIC_TEXT`, at each line of a
+public page whose free text contains a private page's exact title or alias as
+a whole word (case-sensitive, four characters or more, never a slug). The
+warning names the public page and the line and gives a count, never the
+private name, because validation output can be public (the CI log of a public
+repository is). To see the names on your own checkout, run
+`ontomark validate --show-private-names`. Rewrite the sentence, or write the
+name as a link, if it must not appear.
+
+Code, as the parser reads it (code spans, indented blocks and closed fenced
+blocks), is published as written, except that a wikilink to a private page and
+a private page's IRI are removed there too. A line that
+starts with backticks but is not a fence is prose and is read like any other.
+A fenced block left open to the end of the page is read as prose, since a
+renderer may read its extent otherwise.
+
+## Identifiers and URLs in the Turtle
+
+A page's own identifiers are its `resource`, its `page_resource`, and, when it
+has no `resource`, the IRI its `slug` forms with the vocabulary's namespace.
+Each must be a valid IRI exactly as written (no spaces, no `[`, `]`, `<`, `>`
+or other characters the IRI grammar forbids). `validate` reports one that is
+not as `INVALID_IDENTITY_IRI`, naming the field and suggesting an encoded
+spelling, and `build` refuses: an identifier is never rewritten, because the
+rewritten one would be a different class to every consumer.
+
+A URL a page *cites* (`sources[].resource`, a `statements` value or
+`replaced-by`, a `supersedes` target) is percent-encoded into a valid IRI
+instead, and refused (`INVALID_SOURCE_IRI`) only when it cannot be.
+
+Before it writes anything, `build` parses every Turtle file it emits
+(`data/ontology.ttl`, `data/history.ttl`, `data/ontology-inferred.ttl`) with a
+strict parser and refuses with `TURTLE_INVALID` if one fails, so an invalid IRI
+from any source, the vocabulary's own `tail_iris` included, cannot be published.
+
+## Pinning the published contexts
+
+A versioned JSON-LD context (`context/v3.jsonld` and the rest) must never
+change its bytes once published, and its bytes depend on your vocabulary's
+relation and scalar keys. Commit `ontology/contexts.sha256` (`sha256sum`
+format, one `<sha256>  <output path>` per line) to pin the ones you publish;
+`build` then refuses with `CONTEXT_PIN_MISMATCH` before writing anything if a
+vocabulary or toolchain change would move one. Add a new context version rather
+than changing a pinned one.
+
+To make the pins binding, add `context_pins: required` at the top level of
+`ontology/vocabulary.yaml`. From then on `build` also refuses, with
+`CONTEXT_PINS_MISSING`, when the pin file is absent or pins nothing, so
+deleting the file cannot switch the check off unnoticed, and the file must
+list exactly the contexts the build writes: one it leaves out refuses with
+`CONTEXT_PINS_INCOMPLETE`, one the build does not write with
+`CONTEXT_PIN_MISMATCH`.
+
+Nothing in the build can stop one commit from removing the marker and the
+file together. That protection is a repository setting: a `CODEOWNERS` entry
+for `ontology/vocabulary.yaml` and `ontology/contexts.sha256`, and a branch
+protection rule on the default branch that requires a code owner's review.
+
 Migration journals under `.ontomark/` keep the original bytes of migrated
 pages, private ones included: keep that directory out of git and out of
 publication.
