@@ -1139,6 +1139,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "ontomark-consumer-contract"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "indexmap 2.14.2",
+ "ontomark-compile",
+ "ontomark-parse",
+ "rdfs-certificate",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "ontomark-ingest"
 version = "0.2.3"
 dependencies = [

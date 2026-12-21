@@ -1,6 +1,6 @@
 // Build the engine for the plugin: cargo (wasm32, release) -> wasm-bindgen
 // (--target web for the worker, --target nodejs for the test harness) ->
-// wasm-opt -Oz. Outputs land in src/generated/ (gitignored).
+// wasm-opt -Oz. Outputs land in target/plugin-engine/ by default (override with ONTOMARK_ENGINE_OUT).
 import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";

@@ -18,7 +18,26 @@ jobs:
         env: { ONTOMARK_REQUIRE_VOWL: "1" }
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
+      # The independent RDFS certificate checker (Lean 4, OOCert.certificate_sound),
+      # fetched by tag and verified by digest exactly as visionGraph's publish
+      # workflow does, so the oo-cert tests run here instead of skipping
+      # (ADR-OM-009; conformance/dual-producer/README.md).
+      - name: Fetch the pinned oo-cert checker
+        env:
+          OO_CERT_TAG: v2.0.1
+          OO_CERT_ASSET: oo-cert-x86_64-unknown-linux-gnu
+          OO_CERT_SHA256: 68223b4db193783a52bd2810a66ce2ad3a3780f963a5ef84753564c051e3e532
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/oo"
+          gh release download "$OO_CERT_TAG" --repo fabio-rovai/open-ontologies \
+            --pattern "$OO_CERT_ASSET" --dir "$RUNNER_TEMP/oo"
+          (cd "$RUNNER_TEMP/oo" && echo "$OO_CERT_SHA256  $OO_CERT_ASSET" | sha256sum --check --strict)
+          chmod +x "$RUNNER_TEMP/oo/$OO_CERT_ASSET"
+          echo "OO_CERT_BIN=$RUNNER_TEMP/oo/$OO_CERT_ASSET" >> "$GITHUB_ENV"
       - run: cargo test --workspace
+        env: { ONTOMARK_REQUIRE_OO_CERT: "1" }
       - name: Verify portable and typed compiler features
         run: |
           cargo test --locked -p ontomark-compile --all-features
@@ -27,6 +46,18 @@ jobs:
       - run: cargo build -p ontomark-ingest --target wasm32-unknown-unknown --release
       - run: cargo doc --workspace --no-deps
         env: { RUSTDOCFLAGS: "-D warnings" }
+  consumers:
+    # Consumer compatibility (audit census item 10). The Loom and VisionClaw
+    # cannot be built here, so crates/ontomark-consumer-contract exercises
+    # exactly the public items each imports, at the commits named in its module
+    # docs. A breaking change to one of them fails here, before release. The
+    # crate is also covered by the workspace `check` job.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --locked -p ontomark-consumer-contract
   adr-ledger:
     # Estate ADR ledger gate (docs/adr/.ledger.json). The checker is fetched from
     # agentbox at a pinned commit and verified against a pinned sha256 by
@@ -37,6 +68,8 @@ jobs:
         with: { fetch-depth: 0 }
       - uses: actions/setup-node@v4
         with: { node-version: "22" }
+      - name: The ledger script fails clearly when the checker cannot be fetched
+        run: bash scripts/tests/adr-ledger.test.sh
       - name: Records valid, supersession reciprocal, docs/adr/README.md in sync
         run: bash scripts/adr-ledger.sh check
   plugin:

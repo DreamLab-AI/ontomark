@@ -161,7 +161,12 @@ fn legacy_payload(path: &str, bytes: &[u8]) -> Vec<u8> {
             // Keys the legacy build never wrote: the provenance additions, and
             // `al`, the aliases a class is listed with since 2026-12-18. Each is
             // additive, so what remains must still equal the legacy bytes.
-            for key in ["generated", "verified", "review_binding", "al"] {
+            for key in [
+                "generated",
+                "verified",
+                "review_binding",
+                ontomark_compile::bundle::ALIAS_KEY,
+            ] {
                 entry.as_object_mut().unwrap().remove(key);
             }
         }

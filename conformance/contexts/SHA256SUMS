@@ -1,0 +1,4 @@
+# sha256 of each pinned context, in sha256sum format: check with
+#   curl -sf https://narrativegoldmine.com/context/v3.jsonld | sha256sum
+# and compare with the line below. See README.md.
+c98f55c7fcec50cc2fd74e88d1371f0a105c7536d3b0f0de1270387166e683ac  v3.jsonld

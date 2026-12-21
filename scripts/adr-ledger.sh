@@ -26,7 +26,21 @@ cd "$(git rev-parse --show-toplevel)"
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-curl --fail --silent --show-error --location --retry 3 "$ADR_CHECKER_URL" -o "$tmp/adr-index-gen.js"
+# A fetch that fails must say what was being fetched, from where, at which pin,
+# and how to proceed; curl's own "(22) ... 404" says none of that.
+if ! curl --fail --silent --show-error --location --retry 3 "$ADR_CHECKER_URL" \
+     -o "$tmp/adr-index-gen.js" 2>"$tmp/curl.err"; then
+  {
+    echo "error: could not fetch the ADR checker (scripts/adr-index-gen.js) from ${ADR_CHECKER_URL}"
+    echo "  curl said: $(tr '\n' ' ' <"$tmp/curl.err")"
+    echo "  pinned at ${ADR_CHECKER_REPO} commit ${ADR_CHECKER_SHA}, sha256 ${ADR_CHECKER_SHA256}"
+    echo "  A 404 here usually means the pinned repository is private or the commit is not"
+    echo "  on its remote. Re-pin ADR_CHECKER_REPO and ADR_CHECKER_SHA to a public commit"
+    echo "  that holds the same file, or run against a local copy with the same digest:"
+    echo "    ADR_CHECKER_URL=file:///path/to/adr-index-gen.js bash scripts/adr-ledger.sh ${mode}"
+  } >&2
+  exit 1
+fi
 echo "${ADR_CHECKER_SHA256}  $tmp/adr-index-gen.js" | sha256sum --check --strict --status \
   || { echo "error: adr-index-gen.js from ${ADR_CHECKER_URL} does not match the pinned sha256 ${ADR_CHECKER_SHA256}" >&2; exit 1; }
 

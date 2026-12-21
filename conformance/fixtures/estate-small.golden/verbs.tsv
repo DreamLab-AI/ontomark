@@ -1,5 +1,5 @@
 validate-all.prose	0	e9045d6e17f5c7aa5c18ede74eb851f93a76958dbe9d876c208d94c55dcbb752	validate --vault all 
-validate-all.json	0	8a2446b7bc54ea8cea2ed3fcb800f7cbb0076a3534f9ed007d6afc59d52cbedc	validate --vault all --json
+validate-all.json	0	880bdfe5e10861d3ceea4a13c0c6249bc95d9debd60264b5604b22acf27c6096	validate --vault all --json
 validate-knowledge.prose	0	47a024b3cdd668e2cce3675afbf0f3c73dab41e14a09f170f207bfb5bf57c6c2	validate --vault knowledge 
 validate-knowledge.json	0	00945f73c4dabec9d4c73a911ca19382bbf91c0cabcb41401ef4cbbb68d0911d	validate --vault knowledge --json
 conflicts-knowledge.prose	0	290553998201a913c503f26f192d993f77edbe2dafc428d3a296ea54d427d05e	conflicts --vault knowledge 

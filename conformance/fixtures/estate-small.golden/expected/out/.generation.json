@@ -306,13 +306,13 @@
     },
     {
       "name": "api/census.json",
-      "sha256": "10a8813045bfca326e30a38cd6e482ed169ccadaee438582651de126cb6d1270",
-      "bytes": 237
+      "sha256": "b0b2bf25775e7e1c6affd9ee9afb816bb967693d3453a73692aac573b7447557",
+      "bytes": 84
     },
     {
       "name": "api/validation-report.json",
-      "sha256": "d066f36274c97b6bde173776cc931b875e0a6e8da8770ff190270e16f2e0822d",
-      "bytes": 353
+      "sha256": "6299e4ad1894157cb2fb3a2d1a57d7793db625e979037815919524638ac97e03",
+      "bytes": 55
     },
     {
       "name": "context/v1.jsonld",
@@ -666,8 +666,8 @@
     },
     {
       "name": "api/markdown/Fixture Link Probe.md",
-      "sha256": "1e24ba6e4bb857eed6f9f67e1b295ac47d1253c64a96392b87eca518fffe6dc3",
-      "bytes": 525
+      "sha256": "0491edf2a06b7ed733b20330f64be748c53b0916692b34d4e21738cd03e3e13b",
+      "bytes": 498
     },
     {
       "name": "api/markdown/Fixture Public Child.md",
@@ -1221,8 +1221,8 @@
     },
     {
       "name": "publish/index.md",
-      "sha256": "d9a9b062b4500e55bfc6066e8c8a08004a8a0f1a878029fcd784ff0fef69943a",
-      "bytes": 378
+      "sha256": "2527fb59a9e8634be9de153902146fe63003953e28d77bb9275eb04acf0a0c47",
+      "bytes": 330
     },
     {
       "name": "data/.generation.json",

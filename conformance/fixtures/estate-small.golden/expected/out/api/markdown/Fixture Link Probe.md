@@ -3,9 +3,9 @@ Synthetic public class whose prose links to non-public pages, for the EXP-04 red
 
 ## Links
 
-- Plain: [[[private]]].
-- Piped: [[[private]|a neutral alias]].
-- Embed: ![[[private]]] (removed).
+- Plain: (private link).
+- Piped: a neutral alias.
+- Embed:  (removed).
 - Unresolved: [[Fixture Missing Page]] stays as written.
 - Public: [[3D Model]] stays as written.
 
