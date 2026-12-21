@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: d96037d62095f7e21febafe95b337faed7489b75
+verified_commit: 63e0edfaa6ea65f6991913041a18901a0b061ab8
 verified_paths: [crates/ontomark-ingest/src/certification.rs, crates/ontomark-ingest/src/accept.rs, crates/ontomark-ingest/src/judge.rs, crates/ontomark-ingest/src/coverage.rs, crates/ontomark-ingest/tests/certification.rs, crates/ontomark-ingest/tests/coverage.rs, crates/ontomark-cli/src/ground_cmd.rs, crates/ontomark-cli/tests/conformance.rs, crates/ontomark-compile/src/input/okf.rs, crates/ontomark-compile/src/ir/model.rs, crates/ontomark-compile/src/build/page_api.rs, crates/ontomark-compile/src/build/okf.rs, crates/ontomark-compile/src/build/mod.rs, crates/ontomark-compile/src/write/edit.rs, conformance/fixtures/estate-small.golden/MANIFEST, crates/ontomark-compile/src/build/attribution.rs, crates/ontomark-parse/src/certification.rs, crates/ontomark-cli/src/ingest_cmd.rs, crates/ontomark-compile/src/ir/projection.rs, crates/ontomark-ingest/src/lib.rs, crates/ontomark-compile/src/check/v3/stamps.rs, crates/ontomark-write/src/actor.rs]
 owner: jjohare
 review_trigger: the first `verified` stamp written with `keys`; a release that the visionGraph publisher pins; a second actor kind admitted as human; a page API consumer that cannot take the added `certification` field
@@ -283,3 +283,90 @@ context: `context_v4` became `context_v5` mapping the time keys to the estate's 
 (ADR-OM-014, amendment of 2026-12-04). Contexts v1 to v3 and the closed v2
 context of this record keep their bytes: a full build of the live visionGraph
 tree with 0.14.0 and 0.15.0 differs in none of them.
+
+## Re-verification — 2026-12-20
+
+Re-verified. The only governed path changed since `d96037d` is `crates/ontomark-cli/tests/conformance.rs`: the legacy-payload comparison strips the alias key through the new constant `ontomark_compile::bundle::ALIAS_KEY` instead of the literal `"al"`. The keys it strips and the bytes it compares are unchanged, and the test passes (4 of 4). Nothing this record decided about certification or the v2 context depends on it; the v2 and v3 context bytes are also pinned since 2026-12-20 by `conformance/contexts/` (v3 sha256 `c98f55c7…e683ac`, the bytes narrativegoldmine.com serves).
+
+## Re-verification — 2026-12-20 (estate audit, wave 2)
+
+Re-verified. Three governed paths changed:
+
+- `crates/ontomark-compile/src/ir/projection.rs`: the projection copied a record's vocabulary 3 facts without redaction, so a source `locator` naming a private page reached `ontology.ttl` (`vc:sourceLocator`) and the v3 page API as written. Free text in those facts now goes through the same marker redactor as the body, and an entry whose identity names a private page is dropped whole. The same commit makes a held-back working page private under the version 3 rule (`visibility`) as well as the version 2 rule (`public`). Tested by `conformance/adversarial/` (`crates/ontomark-cli/tests/adversarial_bundle.rs`).
+- `crates/ontomark-compile/src/build/mod.rs`: one attribution roster, from the repository root (ADR-OM-011's note of the same date).
+- `crates/ontomark-compile/src/ir/model.rs`: source and statement URLs are percent-encoded into valid IRIs.
+
+Nothing this record decided about certification or the v2 context changed: `crates/ontomark-cli/tests/conformance.rs` and `context_v3_pin.rs` pass, and `estate-small`'s published bytes are unchanged.
+
+## Re-verification — 2026-12-21 (page API wikilinks, census)
+
+Re-verified. Governed paths changed since the previous verification:
+
+- `crates/ontomark-compile/src/build/page_api.rs` and `src/ir/model.rs`: a page's `wikilinks` now name the public page an alias resolves to, not the alias's own slug, listed once. A link to an alias of a non-public page keeps its written slug. `ClassRecord` gains `aliases`. The page API's field set, which the v2 context is closed over, is unchanged.
+- `crates/ontomark-compile/src/build/mod.rs`: census counts public pages by the fail-closed visibility rule.
+
+Nothing this record decided about certification, grounding or the v2 context changed. The adversarial fixture's recorded hashes moved for `public-anchor` only. The `estate-small` conformance goldens are unchanged: the conformance tests pass without re-blessing. Header otherwise unchanged.
+
+## Note — 2026-12-21: what the v3 context pin guarantees, and the check that binds
+
+Header unchanged. The pin recorded above (`conformance/contexts/`, sha256 `c98f55c7…e683ac`) guards the producer for one vocabulary, the `estate-small` fixture's. A context's bytes depend on the corpus's vocabulary too (the adversarial fixture's v3 context hashes to `dea14b49…`), so a visionGraph vocabulary change would move the bytes at a versioned URL and no test would fail. The binding check is now the corpus's: `ontomark build` reads `ontology/contexts.sha256` when the corpus commits one and refuses with `CONTEXT_PIN_MISMATCH`, writing nothing, if a listed context would change or is not written (`crates/ontomark-compile/src/build/context_pins.rs`). The digests are also recorded in `.generation.json`'s `artifacts`, as before. Tests at the end of `crates/ontomark-cli/tests/context_v3_pin.rs`; `a_vocabulary_change_that_moves_a_pinned_context_refuses_the_build` failed first with the check disabled (the build succeeded). The test's own header now says what its pin does and does not guarantee. visionGraph does not commit the file yet, so its published contexts are not yet bound; adopting it is a one-line commit there.
+
+## Re-verification — 2026-12-21 (publication rule and identifier fixes)
+
+Re-verified. Governed paths changed since the previous verification: `crates/ontomark-compile/src/build/mod.rs` and `crates/ontomark-compile/src/ir/projection.rs`, for the redaction rule, the strict Turtle check and the context pins (the note above). Certification, grounding and the v2 context are unchanged: `context_v3_pin.rs` and `conformance.rs` pass, and `estate-small`'s contexts keep their bytes. Header otherwise unchanged.
+
+## Note — 2026-12-21: a corpus can make its context pins binding
+
+Header unchanged; `verified_commit` is not re-stamped by this note. An independent review found that the corpus pin check described above passed whenever `ontology/contexts.sha256` was absent, and visionGraph commits no such file, so the check did nothing there and deleting the file would switch it off unnoticed.
+
+- **Opting in.** A corpus writes `context_pins: required` at the top level of its `ontology/vocabulary.yaml` (`Vocabulary::context_pins`, never serialised when absent, so no other vocabulary's content digest moves). From then on `ontomark build` refuses with `CONTEXT_PINS_MISSING`, writing nothing, when the pin file is absent or pins nothing (`build/context_pins.rs`). The marker sits in the vocabulary because the vocabulary is what moves the contexts' bytes, so removing it is a change to the very file a review of a context change reads. Without the marker the behaviour is as before. Releases up to 0.16.0 ignore the key, so a corpus can add it before it upgrades.
+- **What visionGraph would need to commit:** `context_pins: required` in `ontology/vocabulary.yaml`; `ontology/contexts.sha256` listing, in `sha256sum` format, every context the build publishes (`context/v1.jsonld`, `context/v2.jsonld`, `context/v3.jsonld`, `context/v5.jsonld`, `ns/v2.jsonld`, `ns/v3.jsonld`, `ns/v5.jsonld`, `api/schema/context.jsonld`) at the digests its current release build writes; and a CODEOWNERS entry for both files.
+- Tests (`crates/ontomark-cli/tests/context_v3_pin.rs`): `a_corpus_that_requires_pins_refuses_the_build_without_them` and `a_corpus_that_requires_pins_refuses_a_pin_file_that_pins_nothing`, each of which failed first (the build succeeded); the unit test `no_pin_file_is_nothing_to_compare_unless_the_corpus_requires_pins`.
+
+## Re-verification — 2026-12-21 (structural redaction fixes)
+
+Re-verified. Governed paths changed since the previous verification: `crates/ontomark-compile/src/build/mod.rs` and `crates/ontomark-compile/src/ir/projection.rs` (structural redaction; census; the context pin opt-in recorded in the note above) and `conformance/fixtures/estate-small.golden/MANIFEST` (`reblessed_note_6` and `_7`: the mirror's link probe and the census; every certification field of the golden is byte-identical). Certification, grounding and the v2 context are unchanged; the v3 context keeps its pinned bytes (`context_v3_pin.rs`), and visionGraph's published contexts are byte-identical between 0.16.0 and this branch. Header otherwise unchanged.
+
+## Note — 2026-12-21: a required pin file lists exactly the published contexts 
+
+Header unchanged; `verified_commit` is not re-stamped. A recommendation applied under the owner's general instruction of 21 December; the owner has not ruled. Under `context_pins: required` a pin file listing one path passed and left every other context unchecked. It must now list exactly the contexts the build writes: one left out refuses with `CONTEXT_PINS_INCOMPLETE`, one the build does not write with `CONTEXT_PIN_MISMATCH` (`build/context_pins.rs`; unit test `required_pins_list_exactly_the_contexts_the_build_writes`, failed first; `a_corpus_that_requires_pins_refuses_a_pin_file_that_pins_nothing` now also refuses a partial file).
+
+Nothing in the build can stop one commit removing the marker and the file together; that is a repository setting. What visionGraph would commit (parked for the owner, who decides whether to opt in):
+
+- `ontology/vocabulary.yaml`: a top-level line `context_pins: required`;
+- `ontology/contexts.sha256`, the digests of `origin/main` `29d6a86` built by this branch:
+
+```text
+452d5ce09759911587032b30a6a4cc5270fe130c92b7f658f37631ff9a97160f  context/v1.jsonld
+452d5ce09759911587032b30a6a4cc5270fe130c92b7f658f37631ff9a97160f  api/schema/context.jsonld
+4da97d7789d98dfe703de43f19e6a6898134562022b3c22361c91c6f28bd3e05  context/v2.jsonld
+4da97d7789d98dfe703de43f19e6a6898134562022b3c22361c91c6f28bd3e05  ns/v2.jsonld
+c98f55c7fcec50cc2fd74e88d1371f0a105c7536d3b0f0de1270387166e683ac  context/v3.jsonld
+c98f55c7fcec50cc2fd74e88d1371f0a105c7536d3b0f0de1270387166e683ac  ns/v3.jsonld
+fcc787a4986f010ca93157bdd4f6dbaae706269a456dc5b2150fccddf1baf91b  context/v5.jsonld
+fcc787a4986f010ca93157bdd4f6dbaae706269a456dc5b2150fccddf1baf91b  ns/v5.jsonld
+```
+
+- `.github/CODEOWNERS`: `/ontology/vocabulary.yaml @jjohare` and `/ontology/contexts.sha256 @jjohare`;
+- a branch protection rule on `main` requiring a code owner's review (a GitHub setting, not a file).
+
+## Re-verification — 2026-12-21 (tree redactor fixes)
+
+Re-verified after four changes: one publication rule in `ontomark_parse::visibility`; required context pins list exactly the published contexts; redaction by parsed tree, with the published census, validation report and staged index carrying public counts only (estate-small golden `reblessed_note_8`); and documentation. `cargo test -p ontomark-parse -p ontomark-model -p ontomark-compile -p ontomark-wasm -p ontomark -p ontomark-write -p ontomark-consumer-contract`, the adversarial bundle and the conformance goldens pass. The re-verification records that the code matches the notes; it is not a ruling on their design, which the owner has not made. Header otherwise unchanged.
+
+## Note — 2026-12-21: context pins, one reading of publication, the generation marker. A recommendation; the owner has not ruled
+
+Header unchanged; `verified_commit` is not re-stamped by this note. Applied under the owner's instruction of 21 December; the owner may reverse it.
+
+- **Context pins: sound.** An independent review on 21 December traced the check of required pins end to end: under `context_pins: required` a written context the file does not list refuses with `CONTEXT_PINS_INCOMPLETE`, and a listed one the build does not write with `CONTEXT_PIN_MISMATCH`. visionGraph has still not opted in; that remains the owner's choice (note above).
+- **One reading of publication, fixed.** The compiler reads `public` and `visibility` under two YAML readings and publishes only when both say public; the model and the WASM engine used one, so they could only be wider. `ontomark_parse::agreement` (feature `second-reading`, which adds `serde_norway` and builds for `wasm32-unknown-unknown`) is that agreement, and `ontomark-model`'s declarative profile and the WASM engine now call it. The compiler keeps its own `decide_public`, which ANDs the same two readings over the page it has already parsed. The WASM engine no longer infers the vault kind from a `working/` path prefix: the host says which vault it opened (`load`'s `vault`: `knowledge`, `working` or `repository`); with no kind a page is public only under both the knowledge rule and the version 3 working rule (fail closed). The Obsidian plugin is not in this repository: until it sends `vault`, it gets that fail-closed reading. Tests: `crates/ontomark-wasm/tests/vault_kind.rs` (8), `crates/ontomark-parse/tests/agreement.rs` (4), `crates/ontomark-model/tests/publication_agreement.rs` (2).
+- **The generation marker.** Its `content_digest` covered every source page, private ones included, so an observer polling the published marker learned when a non-public page changed. It now covers the staged published pages and the vocabulary only; the full-source digest is the build report's `source_digest`. The field's name and format are unchanged; its meaning narrows. Consumers: the Loom (declared digest, presence and format only: no change needed) and visionGraph's `vault.toml` field list (no change needed). The `estate-small` golden's markers are re-blessed.
+- **The principle** (ADR-OM-014 note of this date): the renderer is the specification; a reader ontomark models (Quartz, the explorer, Obsidian, the Loom's reading of the marker) is the authority, and a check that runs the real reader decides.
+
+## Re-verification — 2026-12-21 (renderer-as-specification fixes)
+
+Re-verified after these changes: the redactor reads as the public readers do (math, Quartz's anchor rewrite and slugifier, wikilinks and private IRIs removed in code too, exact edit mapping, retired pages, page-IRI rule, the private set); `private-set` and `retired propose`, non-public validation errors named only on request and not blocking publication, and the published marker's digest over published content; two YAML readings in the model and the WASM engine, with the WASM host stating the vault kind; the adversarial fixture, tests and the `estate-small` golden `reblessed_note_9`; and the private set leaving out every spelling a public page carries. `cargo test --no-fail-fast -p ontomark-parse -p ontomark-model -p ontomark-compile -p ontomark-wasm -p ontomark -p ontomark-write -p ontomark-consumer-contract`: 79 test binaries, 1,252 passed, 0 failed; after the last of them, the `ontomark-compile` library (650), `adversarial_bundle` (18) and the CLI tests for non-public pages (4) pass; clippy `-D warnings` clean on the touched crates; the wasm32 release build succeeds. The re-verification records that the code matches the notes of this date; it is not a ruling on their design, which the owner has not made. Header otherwise unchanged.
+
+## Re-verification — 2026-12-21 (own-origin addresses, unreadable pages, the bound of an IRI)
+
+Re-verified after the redaction and validation changes recorded in ADR-OM-014's note of this date. The certificate, the grounding rules and the contexts are unchanged. The `ontomark-compile` library (654), `adversarial_bundle` (18) and `non_public_pages_cli` (7) tests pass, and the property over 200,000 generated bodies. The re-verification records that the code matches the notes; it is not a ruling on their design, which the owner has not made.

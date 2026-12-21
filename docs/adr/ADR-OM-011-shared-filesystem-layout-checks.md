@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: d96037d62095f7e21febafe95b337faed7489b75
+verified_commit: 63e0edfaa6ea65f6991913041a18901a0b061ab8
 verified_paths: [crates/ontomark-compile/src/profile/layout.rs, crates/ontomark-compile/src/profile.rs, crates/ontomark-compile/src/input/page.rs, crates/ontomark-compile/src/input/vocabulary.rs, crates/ontomark-compile/src/build/mod.rs, crates/ontomark-compile/src/migrate/plan.rs, crates/ontomark-cli/src/main.rs, crates/ontomark-cli/src/migrate_cmd.rs, crates/ontomark-cli/tests/layout_contract.rs, crates/ontomark-compile/src/check/bodies.rs, crates/ontomark-compile/src/check/repair.rs, crates/ontomark-compile/src/migrate/apply.rs, crates/ontomark-compile/src/migrate/journal.rs, crates/ontomark-compile/tests/migrate.rs, crates/ontomark-compile/src/migrate/m0002/mod.rs]
 owner: jjohare
 review_trigger: a change to root discovery, role placement, exclusions or a consumer adopting these checks
@@ -165,3 +165,36 @@ Re-checked at `d5260ec8e74c328f9bb5699f4b40242ee5a2eaff` (0.15.0). The change to
 checks this record governs are untouched. `cargo test --workspace` passes
 (1,378 passed, 0 failed, 9 ignored), and `validate --vault all` on the live
 visionGraph tree gives byte-identical output from the 0.14.0 and 0.15.0 builds.
+
+## Re-verification — 2026-12-20 (estate audit, wave 2)
+
+Re-verified. Two governed paths changed, both to make the layout checks this record decided apply in the right order and to the right root, and both are now tested:
+
+- `crates/ontomark-compile/src/migrate/plan.rs`: `migrate plan` validated the layout only after `Migration::prepare` had run, so a repository whose layout is refused still had its roster, ledgers and transcripts read for m0002, and a context error could mask the layout error. The layout and each vault root are now checked first (test `crates/ontomark-compile/tests/migrate.rs`, a spy migration that fails if `prepare` runs).
+- `crates/ontomark-compile/src/build/mod.rs`: the build read the attribution roster from the repository root for the vocabulary 3 rules but from the vault root's parent for the Turtle attribution and the page API. For a flat vault (the vault is the repository) the parent lies outside the repository. One roster is now discovered from the repository root and used at every site (test `the_turtle_attribution_comes_from_the_repository_roster_not_its_parent` in `crates/ontomark-cli/tests/plain_vault_cli.rs`). The standard `knowledge/` layout is unaffected: there the parent is the root.
+
+`crates/ontomark-compile/tests/migrate.rs` also gained the test above. `cargo test -p ontomark-compile -p ontomark` passes.
+
+## Re-verification — 2026-12-21 (census visibility)
+
+Re-verified. The only governed path changed since the previous verification is `crates/ontomark-compile/src/build/mod.rs`. It now hands the vault kind and vocabulary to the census walk, so `api/census.json` counts a page as public by the one fail-closed visibility rule (`is_public_in`) instead of the `public` flag alone (register ONTOMARK-CENSUS-COUNTS-PUBLIC-FLAG). The layout checks this record decides, and the order in which they run before role selection, are untouched. Header otherwise unchanged.
+
+## Re-verification — 2026-12-21 (publication rule and identifier fixes)
+
+Re-verified. Governed paths changed since the previous verification: `crates/ontomark-compile/src/build/mod.rs` (staged frontmatter redaction, strict Turtle check, context pins), `crates/ontomark-compile/src/input/page.rs` (the unused `Vault::public()` deleted) and `crates/ontomark-compile/src/input/vocabulary.rs` (`Vocabulary::controlled_terms`). None touches the layout checks this record governs: the vault roots, excluded folders and disjointness rules are unchanged, and `cargo test -p ontomark-compile -p ontomark` passes. Header otherwise unchanged.
+
+## Re-verification — 2026-12-21 (structural redaction fixes)
+
+Re-verified. Governed paths changed since the previous verification: `crates/ontomark-compile/src/build/mod.rs` (structural redaction; working/ validated and counted in the census by every build that publishes it; the context pin opt-in), `crates/ontomark-compile/src/input/vocabulary.rs` (`context_pins`) and `crates/ontomark-cli/src/main.rs` (`validate --show-private-names`). The layout is still validated before any role is selected: the working vault `--vault all` now walks for its census is placed by `Layout::path_of` after `profile.layout.validate`, as the machine scope's is by `root_of`. Header otherwise unchanged.
+
+## Re-verification — 2026-12-21 (tree redactor fixes)
+
+Re-verified after four changes: one publication rule in `ontomark_parse::visibility`; required context pins list exactly the published contexts; redaction by parsed tree, with the published census, validation report and staged index carrying public counts only (estate-small golden `reblessed_note_8`); and documentation. `cargo test -p ontomark-parse -p ontomark-model -p ontomark-compile -p ontomark-wasm -p ontomark -p ontomark-write -p ontomark-consumer-contract`, the adversarial bundle and the conformance goldens pass. The re-verification records that the code matches the notes; it is not a ruling on their design, which the owner has not made. Header otherwise unchanged.
+
+## Re-verification — 2026-12-21 (renderer-as-specification fixes)
+
+Re-verified after these changes: the redactor reads as the public readers do (math, Quartz's anchor rewrite and slugifier, wikilinks and private IRIs removed in code too, exact edit mapping, retired pages, page-IRI rule, the private set); `private-set` and `retired propose`, non-public validation errors named only on request and not blocking publication, and the published marker's digest over published content; two YAML readings in the model and the WASM engine, with the WASM host stating the vault kind; the adversarial fixture, tests and the `estate-small` golden `reblessed_note_9`; and the private set leaving out every spelling a public page carries. `cargo test --no-fail-fast -p ontomark-parse -p ontomark-model -p ontomark-compile -p ontomark-wasm -p ontomark -p ontomark-write -p ontomark-consumer-contract`: 79 test binaries, 1,252 passed, 0 failed; after the last of them, the `ontomark-compile` library (650), `adversarial_bundle` (18) and the CLI tests for non-public pages (4) pass; clippy `-D warnings` clean on the touched crates; the wasm32 release build succeeds. The re-verification records that the code matches the notes of this date; it is not a ruling on their design, which the owner has not made. Header otherwise unchanged.
+
+## Re-verification — 2026-12-21 (own-origin addresses, unreadable pages, the bound of an IRI)
+
+Re-verified after one change: an unreadable page in a place that is never published is reported and does not stop publication. The layout checks and what they refuse are unchanged. The `ontomark-compile` library (654), `adversarial_bundle` (18) and `non_public_pages_cli` (7) tests pass, and the property over 200,000 generated bodies. The re-verification records that the code matches the notes; it is not a ruling on their design, which the owner has not made.

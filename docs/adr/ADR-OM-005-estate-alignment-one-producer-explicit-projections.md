@@ -3,12 +3,12 @@ id: ADR-OM-005
 title: "one producer, explicit consumer projections, and the generation loop"
 date: 2026-10-12
 decision_status: accepted
-implementation_status: none
+implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: "d9084dc8c5049c0fb18dcbcc6513f3af8cdbd670"
-verified_paths: []
+verified_commit: 63e0edfaa6ea65f6991913041a18901a0b061ab8
+verified_paths: [crates/ontomark-cli/src/main.rs, crates/ontomark-compile/tests/machine_scope.rs]
 owner: jjohare
 review_trigger: "a DEPRECATION.md step changes a producer, a consumer projection or the generation identity; VisionClaw ADR-2137 or Agentbox ADR-2136 is accepted or rejected"
 repo: ontomark
@@ -117,3 +117,33 @@ Implementation status: in progress on `main` after this record; the C3 contract 
 ### First real-corpus machine build (12 October 2026, evening)
 
 `ontomark build --scope machine` on visionGraph `d9fc5bec4` succeeds: 120 s, 9,244 classes plus 83 plain `working/` records, 88 public working pages yielded to their public knowledge twins (the promotion staging ground beside its promoted page, as expected), `ontology_digest` equal to the public build's, every `data/` artefact content-identical to the public bundle, no `publish/` written. Two corpus faults the gate surfaced were fixed at source rather than in the build: 12 `working/pages/misc/` converter duplicates from the 2026-09-22 conversion (visionGraph `f21dab90e`), and one true public-working/private-knowledge slug collision, resolved by renaming the working note to the canonical `ComfyUI` form and marking it private (visionGraph `d9fc5bec4`). Eight agent-residue files remain under `working/pages/misc/` (manifests and analysis reports); held back by path, harmless, left for the owner.
+
+## Note — 2026-12-20: contracts that hold the single producer to its consumers
+
+Three tests now fail in this repository when a consumer and the producer part (estate audit, census items 9, 10 and 11). None changes this record's header: the legacy producer is still in use (VisionClaw `scripts/ontology/build-local-release.sh`), so the "one producer" outcome is not yet true.
+
+- `conformance/adversarial/`: one adversarial fixture with a hand-written inclusion contract and recorded artefact hashes, published by `SHA256SUMS` so consumers vendor it by hash. The Loom vendors it (Loom, `crates/loom-facade/tests/ontomark_adversarial_bundle.rs`).
+- `crates/ontomark-consumer-contract`: the public items the Loom and VisionClaw import, used as they use them, so a breaking change fails before release.
+- `conformance/dual-producer/`: one fixture certified by both producers (ADR-OM-009's note of the same date). Until the legacy build is retired, the recorded delta between the two is part of the contract.
+
+## Header correction — 2026-12-21: implementation `none` to `partial`
+
+This note changes a fact in the header, not a decision. `implementation_status` said `none`, but part of the scope is built. Decision 4's private machine bundle exists: `ontomark build --scope machine` (`crates/ontomark-cli/src/main.rs:218`, `:896`), held by `crates/ontomark-compile/tests/machine_scope.rs`. It was first run on the real corpus on 12 October (amendment above). Decision 3's generation identity is also built (`crates/ontomark-compile/src/build/generation.rs`). Decisions 1 and 2 are not done. VisionClaw still builds its pod ontology with its own `vault` (`scripts/ontology/build-local-release.sh`, register VC-LOCAL-RELEASE-LEGACY-VAULT), so "one producer" is not yet true, as the note of 2026-12-20 says.
+
+The header therefore reads `partial`. `verified_commit` and `verified_paths` now name the built part. `decision_status` (accepted) and `activation_status` (inactive) are unchanged: no consumer reads the machine bundle yet. Census item 27 of the 2026-12-20 estate audit (a8) found this; it is re-verified here.
+
+## Re-verification — 2026-12-21 (structural redaction fixes)
+
+Re-verified. Governed paths changed since the previous verification: `crates/ontomark-cli/src/main.rs` (`validate --show-private-names`) and `crates/ontomark-compile/tests/machine_scope.rs` (the machine bundle's working records publish free text as written and lose only references to private pages; a public working page that yields to its knowledge twin is not counted as published in `api/census.json`). Decision 4's private machine bundle is still built by `ontomark build --scope machine` and held by that test; no consumer reads it yet. Header otherwise unchanged.
+
+## Re-verification — 2026-12-21 (tree redactor fixes)
+
+Re-verified after four changes: one publication rule in `ontomark_parse::visibility`; required context pins list exactly the published contexts; redaction by parsed tree, with the published census, validation report and staged index carrying public counts only (estate-small golden `reblessed_note_8`); and documentation. `cargo test -p ontomark-parse -p ontomark-model -p ontomark-compile -p ontomark-wasm -p ontomark -p ontomark-write -p ontomark-consumer-contract`, the adversarial bundle and the conformance goldens pass. The re-verification records that the code matches the notes; it is not a ruling on their design, which the owner has not made. Header otherwise unchanged.
+
+## Re-verification — 2026-12-21 (renderer-as-specification fixes)
+
+Re-verified after these changes: the redactor reads as the public readers do (math, Quartz's anchor rewrite and slugifier, wikilinks and private IRIs removed in code too, exact edit mapping, retired pages, page-IRI rule, the private set); `private-set` and `retired propose`, non-public validation errors named only on request and not blocking publication, and the published marker's digest over published content; two YAML readings in the model and the WASM engine, with the WASM host stating the vault kind; the adversarial fixture, tests and the `estate-small` golden `reblessed_note_9`; and the private set leaving out every spelling a public page carries. `cargo test --no-fail-fast -p ontomark-parse -p ontomark-model -p ontomark-compile -p ontomark-wasm -p ontomark -p ontomark-write -p ontomark-consumer-contract`: 79 test binaries, 1,252 passed, 0 failed; after the last of them, the `ontomark-compile` library (650), `adversarial_bundle` (18) and the CLI tests for non-public pages (4) pass; clippy `-D warnings` clean on the touched crates; the wasm32 release build succeeds. The re-verification records that the code matches the notes of this date; it is not a ruling on their design, which the owner has not made. Header otherwise unchanged.
+
+## Re-verification — 2026-12-21 (own-origin addresses, unreadable pages, the bound of an IRI)
+
+Re-verified after a change to what `--publication` says of an unreadable page. The one-producer rule and the projections are unchanged. The `ontomark-compile` library (654), `adversarial_bundle` (18) and `non_public_pages_cli` (7) tests pass, and the property over 200,000 generated bodies. The re-verification records that the code matches the notes; it is not a ruling on their design, which the owner has not made.

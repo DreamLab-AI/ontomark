@@ -57,3 +57,9 @@ Verification 2026-10-31: `verified_commit` is this record's own last-modified co
 - A separate `ontomark certify` verb that rebuilds the graph. Rejected: it would reconstruct the projection a second time and could drift from what `build` published; certifying inside the build is the only way the warrant is for the bytes that shipped.
 - Vendoring the Lean checker or writing one. Rejected: a checker that shares code or authorship with the engine warrants nothing.
 - Keeping the engine inside each repository. Rejected on the owner's question of 20 October: the same code under two licences in two places is the shape that drifts; a permissive crate is consumed by both and attributed once.
+
+## Note — 2026-12-20: one fixture, certified by both producers
+
+The certificate is now checked in this repository's CI rather than skipped. CI fetches `oo-cert` v2.0.1 by tag and digest (`68223b4d…3e532`, the pin visionGraph's publish workflow uses) and runs the tests with `ONTOMARK_REQUIRE_OO_CERT=1`, under which a missing checker fails (`.github/workflows/ci.yml`, `crates/rdfs-certificate/tests/oo_cert.rs`).
+
+`conformance/dual-producer/` records the certificate VisionClaw's legacy `vault` build writes for `conformance/fixtures/estate-small` (VisionClaw `3105227a6`). `crates/ontomark-cli/tests/dual_producer_certificate.rs` certifies the same fixture with `ontomark build` and fails on an `oo-cert` refusal of either certificate or on a digest mismatch: the two `derivations.tsv` must be byte-identical, and the asserted graphs may differ only by the recorded delta. On 20 December both certificates pass `oo-cert`, the 276 derivations are byte-identical, and ontomark asserts 65 more triples than the legacy build (declarations of classes that pages name only as targets), recorded in `only-ontomark.tsv`. Census item 11 (VisionClaw ADR-2147). The header is unchanged: activation of the warrant in visionGraph's publication is that repository's evidence, not this test's.

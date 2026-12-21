@@ -65,7 +65,7 @@ flowchart LR
     SITE["published site"]
     LOOM["Ontology Loom<br/>reasoned closure, SPARQL"]
     VC["VisionClaw<br/>GPU force projection"]
-    AB["Agentbox agents"]
+    AB["Stratum agents"]
   end
   OB & ED --> VAULT --> P --> M --> R
   M --> I
@@ -84,7 +84,7 @@ Every arrow out of the CLI carries a **generation**: `<prefix>@<commit>` (`visio
 | DreamLab authoring vault | Private source of the published corpus. Its publishing workflow pins Ontomark; public data is distributed through [knowledgeGraph](https://github.com/DreamLab-AI/knowledgeGraph). |
 | [loom](https://github.com/DreamLab-AI/loom) | The Ontology Loom: serves the reasoned closure, SPARQL and grounded answers over a published generation. |
 | [VisionClaw](https://github.com/DreamLab-AI/VisionClaw) | The XR/GPU knowledge-graph application. Consumes the machine-scope bundle for its force layout. |
-| agentbox (now a private repository; its public successor is [Stratum](https://github.com/DreamLab-AI/stratum)) | The agent runtime. Bakes the released CLI and routes the grounding skill through it. |
+| [Stratum](https://github.com/DreamLab-AI/stratum) | The agent runtime (it replaces Agentbox, now a private repository). Its workspace image bundles the `ontomark` CLI in the `workspace-tools` layer and links it into `/opt/stratum/bin`. |
 
 ### Vault layout
 
@@ -101,7 +101,7 @@ cargo install ontomark
 Each [release](https://github.com/DreamLab-AI/ontomark/releases) ships, built by [`release.yml`](.github/workflows/release.yml) from the tagged source, a static Linux x86-64 binary (runs on glibc and Nix hosts alike), a SHA-256 receipt, and the versioned WASM engine bundle the plugin pins.
 
 ```bash
-V=0.9.0
+V=0.16.0
 curl -fLO https://github.com/DreamLab-AI/ontomark/releases/download/v$V/ontomark-x86_64-unknown-linux-gnu
 curl -fLO https://github.com/DreamLab-AI/ontomark/releases/download/v$V/ontomark-x86_64-unknown-linux-gnu.sha256
 sha256sum --check ontomark-x86_64-unknown-linux-gnu.sha256
