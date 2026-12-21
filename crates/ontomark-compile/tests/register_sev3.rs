@@ -83,3 +83,33 @@ fn s3_3_unclosed_frontmatter_is_invalid_input_not_private() {
         ),
     }
 }
+
+/// The census counts publication by the one fail-closed rule every other
+/// artefact uses: a `public: true` page whose `visibility` says otherwise is
+/// not public, so it must not be counted as public in `api/census.json`.
+#[test]
+fn census_counts_public_by_the_fail_closed_visibility_rule() {
+    let scratch = tempfile::tempdir().expect("scratch dir");
+    let pages = scratch.path().join("knowledge");
+    std::fs::create_dir_all(&pages).expect("vault dir");
+    let write = |name: &str, fm: &str| {
+        std::fs::write(pages.join(name), format!("---\n{fm}---\nBody.\n")).expect("write page");
+    };
+    write("plain.md", "type: Class\npublic: true\n");
+    write(
+        "held.md",
+        "type: Class\npublic: true\nvisibility: private\n",
+    );
+    write("both.md", "type: Class\npublic: true\nvisibility: public\n");
+    write(
+        "odd.md",
+        "type: Class\npublic: true\nvisibility: [public]\n",
+    );
+    write("off.md", "type: Class\npublic: false\n");
+
+    let census = inspect_inputs(&pages).expect("the census passes");
+    assert_eq!(census.public_pages, 2, "counts: {:?}", census.counts);
+    assert_eq!(census.non_public_pages, 3, "counts: {:?}", census.counts);
+    assert_eq!(census.parsed, 5);
+    assert!(census.balanced);
+}

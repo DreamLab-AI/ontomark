@@ -11,9 +11,10 @@
 //!    claimed by both a public and a private page, the build stops. Otherwise a
 //!    rename could leak a private page through a public IRI.
 //! 3. **Reference redaction** ([`project`]). Filtering precedes the closure, so
-//!    a private intermediate class never enters inferred ancestry; and private
-//!    *names* occurring in prose are replaced with `[private]`, not just typed
-//!    edges dropped.
+//!    a private intermediate class never enters inferred ancestry. Only
+//!    references to private pages are removed (`build::redact`); free text,
+//!    a private page's name written in prose included, is published as
+//!    written (ADR-OM-014, 21 December 2026).
 //!
 //! Pages under a dot-directory or an unpublished namespace are force-marked
 //! private and carried into the marker set, so an incoming link cannot make a
@@ -27,10 +28,12 @@ use crate::input::page::is_unpublished;
 use crate::input::page::Vault;
 use crate::input::vocabulary::Vocabulary;
 use indexmap::IndexMap;
-use regex::{Regex, RegexBuilder};
 
 use crate::input::slug::slugify;
-use crate::ir::model::{ClassRecord, Conjunct, Corpus, EntityType, Ref};
+use crate::ir::model::{
+    ClassRecord, Conjunct, Corpus, EntityType, Ref, SourceFact, StatementFact, SupersessionFact,
+    V3Facts,
+};
 use crate::profile::Profile;
 
 /// An input could not safely cross the public build boundary.
@@ -42,11 +45,6 @@ pub enum PublicationBlocked {
     /// One identity is claimed by both a public and a private page.
     #[error("public/private identity collision on {0}; resolve in the authoring source")]
     Collision(String),
-    /// The private-marker redactor could not be compiled, so prose redaction
-    /// cannot be guaranteed. The build refuses rather than publish unredacted
-    /// text (S1.1).
-    #[error("public build refused: the private-marker redactor did not compile ({0})")]
-    Redactor(String),
 }
 
 /// The `census.json` document.
@@ -68,6 +66,81 @@ pub struct Census {
     pub counts: BTreeMap<String, usize>,
     /// `true` when every input file is accounted for exactly once.
     pub balanced: bool,
+}
+
+/// The census as `api/census.json` publishes it: the public pages and
+/// whether every input file was accounted for, and nothing about the pages
+/// that are not published. How many private pages, journals, templates or
+/// excluded files a vault holds is not the public's to read;
+/// the whole [`Census`] stays in the build's local report
+/// (`ontomark build --stats`).
+#[derive(Debug, Clone, serde::Serialize, PartialEq, Eq)]
+pub struct PublishedCensus {
+    /// Schema version of the census policy.
+    pub policy_version: u32,
+    /// Pages the build publishes.
+    pub public_pages: usize,
+    /// Always zero: a rejected input refuses the build.
+    pub rejected: usize,
+    /// `true` when every input file is accounted for exactly once.
+    pub balanced: bool,
+}
+
+impl Census {
+    /// What `api/census.json` publishes of this census.
+    #[must_use]
+    pub fn published(&self) -> PublishedCensus {
+        PublishedCensus {
+            policy_version: self.policy_version,
+            public_pages: self.public_pages,
+            rejected: self.rejected,
+            balanced: self.balanced,
+        }
+    }
+
+    /// This census and `other`'s, added: the census of a build that publishes
+    /// two vaults (`--vault all`, `--scope machine`), so `api/census.json`
+    /// counts every page the build publishes. Balanced when both are.
+    #[must_use]
+    pub fn merged(&self, other: &Census) -> Census {
+        let mut counts = self.counts.clone();
+        for (key, n) in &other.counts {
+            *counts.entry(key.clone()).or_insert(0) += n;
+        }
+        Census {
+            policy_version: self.policy_version,
+            public_pages: self.public_pages + other.public_pages,
+            non_public_pages: self.non_public_pages + other.non_public_pages,
+            rejected: self.rejected + other.rejected,
+            excluded: self.excluded + other.excluded,
+            parsed: self.parsed + other.parsed,
+            counts,
+            balanced: self.balanced && other.balanced,
+        }
+    }
+
+    /// This census with `yielded` public working pages moved out of the public
+    /// count into their own counter, `included_public_yielded`: under
+    /// `--scope machine` a public working page whose identity a public
+    /// knowledge page holds publishes no record of its own (the knowledge page
+    /// is published instead), so it is not counted as published. Every input
+    /// is still accounted for once, and `parsed` still counts it.
+    #[must_use]
+    pub fn with_yielded(mut self, yielded: usize) -> Census {
+        if yielded == 0 {
+            return self;
+        }
+        let moved = yielded.min(self.public_pages);
+        self.public_pages -= moved;
+        if let Some(n) = self.counts.get_mut("included_public") {
+            *n -= moved.min(*n);
+        }
+        *self
+            .counts
+            .entry("included_public_yielded".to_owned())
+            .or_insert(0) += moved;
+        self
+    }
 }
 
 /// Walk the vault at `root` (skipping
@@ -97,6 +170,24 @@ pub fn inspect_walk(
     root: &Path,
     walk: &crate::input::page::PageWalk,
 ) -> Result<Census, PublicationBlocked> {
+    inspect_walk_under(root, walk, crate::input::page::VaultKind::Knowledge, None)
+}
+
+/// [`inspect_walk`] that counts a page as public by
+/// [`is_published_in`](crate::check::v3::state::is_published_in), the one
+/// fail-closed rule the staging and the link resolver use too, for a vault of
+/// `kind` read under `vocab` (`None` is the version 2 rule). A page whose
+/// `public` flag says `true` but whose `visibility` says otherwise is counted
+/// non-public, and so is a page in a held-back folder.
+///
+/// # Errors
+/// As [`inspect_inputs`].
+pub fn inspect_walk_under(
+    root: &Path,
+    walk: &crate::input::page::PageWalk,
+    kind: crate::input::page::VaultKind,
+    vocab: Option<&crate::input::vocabulary::Vocabulary>,
+) -> Result<Census, PublicationBlocked> {
     use crate::input::page::SkipReason;
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     let mut bump = |k: &str| *counts.entry(k.to_owned()).or_insert(0) += 1;
@@ -115,15 +206,23 @@ pub fn inspect_walk(
             bump("excluded_directory");
             continue;
         }
+        // A page whose metadata cannot be read refuses the build, because it
+        // might be public; in a place that is never published it cannot be,
+        // so it is counted private (and `validate` reports it).
+        let unreadable = if crate::input::page::never_published(rel) {
+            "included_private"
+        } else {
+            "invalid_input"
+        };
         let Ok(text) = std::fs::read_to_string(path) else {
-            bump("invalid_input");
+            bump(unreadable);
             continue;
         };
         let split = frontmatter::split(&text);
         if split.unterminated {
             // An opening fence with no close is a malformed page, not a
             // private one (S3.3).
-            bump("invalid_input");
+            bump(unreadable);
             continue;
         }
         let Some(yaml) = split.yaml else {
@@ -131,16 +230,28 @@ pub fn inspect_walk(
             continue;
         };
         let Ok(fm) = frontmatter::Frontmatter::parse(yaml) else {
-            bump("invalid_input");
+            bump(unreadable);
             continue;
         };
         // Never coerce a string or a number into publication permission: only a
         // real YAML boolean counts, and anything else refuses the build.
         match fm.get("public") {
-            Some(serde_norway::Value::Bool(true)) => bump("included_public"),
-            None | Some(serde_norway::Value::Bool(false)) => bump("included_private"),
-            Some(_) => bump("invalid_publication_flag"),
+            None | Some(serde_norway::Value::Bool(_)) => {}
+            Some(_) if crate::input::page::never_published(rel) => {}
+            Some(_) => {
+                bump("invalid_publication_flag");
+                continue;
+            }
         }
+        // The count follows the rule that publishes: `public: true` beside a
+        // `visibility` that says otherwise is private, here as everywhere.
+        let public = crate::input::page::parse_page(root, path, &text)
+            .is_ok_and(|page| crate::check::v3::state::is_published_in(&page, kind, vocab));
+        bump(if public {
+            "included_public"
+        } else {
+            "included_private"
+        });
     }
 
     let invalid: usize = counts
@@ -279,114 +390,56 @@ fn identity(record: &ClassRecord) -> Vec<String> {
     .collect()
 }
 
-/// The compiled-program size the private-marker alternation may reach
-/// (`regex`'s own default). Past it the redactor **refuses** rather than runs
-/// without a pattern: see [`PublicationBlocked::Redactor`].
-pub const REDACTOR_SIZE_LIMIT: usize = 10 * (1 << 20);
-
-/// The redactor: a compiled alternation over every private marker plus the
-/// word-boundary rule Python expressed with look-around.
+/// The identities of the pages that are not public, and of the public ones:
+/// what a structured reference in a record (a relation target, a parent, a
+/// curated link, a source, a statement value, a supersession) is checked
+/// against.
 ///
-/// `pattern` is `None` only when there is nothing to redact. A compile failure
-/// is an error, never an empty pattern (S1.1).
+/// Records are built from pages [`PrivateLinks::clean_page`](crate::build::redact::PrivateLinks::clean_page)
+/// has already cleaned, so this is the second line: it catches a reference the
+/// corpus resolved to a private identity by its own rules (a slug-formed IRI,
+/// a held page's identity). It never touches free text: a record's title,
+/// label, definition, body, aliases and every other string are published as
+/// the cleaned page has them.
 #[derive(Debug)]
-struct Redactor {
-    pattern: Option<Regex>,
-    markers: HashSet<String>,
+struct Identities {
+    private: HashSet<String>,
+    public: HashSet<String>,
 }
 
-impl Redactor {
-    fn new(markers: HashSet<String>) -> Result<Self, regex::Error> {
-        Self::with_size_limit(markers, REDACTOR_SIZE_LIMIT)
-    }
-
-    fn with_size_limit(markers: HashSet<String>, size_limit: usize) -> Result<Self, regex::Error> {
-        let mut sorted: Vec<&String> = markers.iter().filter(|m| !m.is_empty()).collect();
-        // Longest first, then lexicographic, so the alternation is
-        // deterministic and never matches a prefix of a longer marker.
-        sorted.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
-        let pattern = if sorted.is_empty() {
-            None
-        } else {
-            let alt: Vec<String> = sorted.iter().map(|m| regex::escape(m)).collect();
-            Some(
-                RegexBuilder::new(&alt.join("|"))
-                    .size_limit(size_limit)
-                    .build()?,
-            )
-        };
-        Ok(Self { pattern, markers })
-    }
-
-    /// `\w` or `-` — the characters Python's look-around forbade on either side.
-    fn is_boundary_char(c: char) -> bool {
-        c.is_alphanumeric() || c == '_' || c == '-'
-    }
-
-    fn redact(&self, text: &str) -> String {
-        let Some(re) = &self.pattern else {
-            return text.to_owned();
-        };
-        let mut out = String::with_capacity(text.len());
-        let mut pos = 0usize;
-        while pos <= text.len() {
-            let Some(m) = re.find_at(text, pos) else {
-                break;
-            };
-            let before_ok = text[..m.start()]
-                .chars()
-                .next_back()
-                .is_none_or(|c| !Self::is_boundary_char(c));
-            let after_ok = text[m.end()..]
-                .chars()
-                .next()
-                .is_none_or(|c| !Self::is_boundary_char(c));
-            if before_ok && after_ok {
-                out.push_str(&text[pos..m.start()]);
-                out.push_str("[private]");
-                pos = m.end();
-            } else {
-                // Not a real boundary match: advance one character and retry,
-                // so a longer marker starting later is still found.
-                let step = text[m.start()..].chars().next().map_or(1, char::len_utf8);
-                out.push_str(&text[pos..m.start() + step]);
-                pos = m.start() + step;
-            }
+impl Identities {
+    /// `true` when `iri` is a private identity, or an IRI minted under one
+    /// (followed by `#`, `/` or `?`) that is not a public identity.
+    fn names_private(&self, iri: &str) -> bool {
+        if iri.is_empty() || self.public.contains(iri) {
+            return false;
         }
-        out.push_str(&text[pos.min(text.len())..]);
-        out
+        if self.private.contains(iri) {
+            return true;
+        }
+        iri.contains(':')
+            && iri
+                .char_indices()
+                .filter(|(_, c)| matches!(c, '#' | '/' | '?'))
+                .any(|(i, _)| {
+                    let base = &iri[..i];
+                    base.contains(':') && self.private.contains(base) && !self.public.contains(base)
+                })
     }
 
     fn is_private_ref(&self, r: &Ref) -> bool {
-        self.markers.contains(&r.iri)
+        self.names_private(&r.iri)
     }
 
     fn clean_refs(&self, refs: &[Ref]) -> Vec<Ref> {
         refs.iter()
             .filter(|r| !self.is_private_ref(r))
-            .map(|r| Ref {
-                iri: self.redact(&r.iri),
-                label: self.redact(&r.label),
-            })
+            .cloned()
             .collect()
     }
 
-    fn clean_attestation(&self, value: &serde_json::Value) -> serde_json::Value {
-        use serde_json::Value;
-        match value {
-            Value::String(s) => Value::String(self.redact(s)),
-            Value::Array(items) => {
-                Value::Array(items.iter().map(|v| self.clean_attestation(v)).collect())
-            }
-            Value::Object(map) => Value::Object(
-                map.iter()
-                    .map(|(k, v)| (self.redact(k), self.clean_attestation(v)))
-                    .collect(),
-            ),
-            _ => value.clone(),
-        }
-    }
-
+    /// `r` without any reference to a private identity; every other field as
+    /// it is.
     fn clean_record(&self, r: &ClassRecord) -> ClassRecord {
         let mut relations: IndexMap<&'static str, Vec<Ref>> = IndexMap::new();
         for (key, refs) in &r.relations {
@@ -396,34 +449,77 @@ impl Redactor {
             }
         }
         ClassRecord {
-            page_id: r.page_id.clone(),
-            slug: self.redact(&r.slug),
-            title: self.redact(&r.title),
-            public: r.public,
-            page_iri: self.redact(&r.page_iri),
-            iri: self.redact(&r.iri),
-            label: self.redact(&r.label),
-            entity_type: r.entity_type,
-            domain: self.redact(&r.domain),
-            definition: self.redact(&r.definition),
-            maturity: self.redact(&r.maturity),
-            quality: r.quality,
-            legacy_term_id: self.redact(&r.legacy_term_id),
-            attestations: r
-                .attestations
-                .iter()
-                .map(|(key, value)| (key.clone(), self.clean_attestation(value)))
-                .collect(),
-            generated_by: r.generated_by.clone(),
-            certification: r.certification.clone(),
-            v3: r.v3.clone(),
+            v3: r.v3.as_deref().map(|facts| Box::new(self.clean_v3(facts))),
             sub_class_of: self.clean_refs(&r.sub_class_of),
             instance_of: self.clean_refs(&r.instance_of),
             relations,
             links: self.clean_refs(&r.links),
-            body: self.redact(&r.body),
-            has_ontology: r.has_ontology,
             defines_as: self.clean_definition(&r.defines_as),
+            ..r.clone()
+        }
+    }
+
+    /// The version 3 facts as the public surfaces may carry them. An entry
+    /// whose identity names a private page (a source target, a statement value
+    /// or replacement, a supersession target) is dropped whole, and a dropped
+    /// source is counted in `sources_withheld`. Free text (a source's
+    /// `locator` and `at`, a statement's `reason`, `via`) is kept as written.
+    fn clean_v3(&self, facts: &V3Facts) -> V3Facts {
+        let mut withheld = facts.sources_withheld;
+        let sources: Vec<SourceFact> = facts
+            .sources
+            .iter()
+            .filter(|s| {
+                let private = self.names_private(&s.target);
+                withheld += usize::from(private);
+                !private
+            })
+            .cloned()
+            .collect();
+        let kept_ids: HashSet<&str> = sources.iter().map(|s| s.id.as_str()).collect();
+        let dropped_ids: HashSet<&str> = facts
+            .sources
+            .iter()
+            .map(|s| s.id.as_str())
+            .filter(|id| !kept_ids.contains(id))
+            .collect();
+        let statements = facts
+            .statements
+            .iter()
+            .filter(|s| {
+                !self.names_private(&s.value)
+                    && !s
+                        .replaced_by
+                        .as_deref()
+                        .is_some_and(|r| self.names_private(r))
+            })
+            .map(|s| StatementFact {
+                sources: s
+                    .sources
+                    .iter()
+                    .filter(|id| !dropped_ids.contains(id.as_str()))
+                    .cloned()
+                    .collect(),
+                ..s.clone()
+            })
+            .collect();
+        V3Facts {
+            superseded_by: facts
+                .superseded_by
+                .iter()
+                .filter(|iri| !self.names_private(iri))
+                .cloned()
+                .collect(),
+            supersedes: facts
+                .supersedes
+                .iter()
+                .filter(|s| !s.target.as_deref().is_some_and(|t| self.names_private(t)))
+                .cloned()
+                .collect::<Vec<SupersessionFact>>(),
+            statements,
+            sources,
+            sources_withheld: withheld,
+            ..facts.clone()
         }
     }
 
@@ -434,25 +530,22 @@ impl Redactor {
         if conjuncts.iter().any(|c| self.is_private_ref(c.target())) {
             return Vec::new();
         }
-        let clean = |r: &Ref| Ref {
-            iri: self.redact(&r.iri),
-            label: self.redact(&r.label),
-        };
-        conjuncts
-            .iter()
-            .map(|c| match c {
-                Conjunct::Named(r) => Conjunct::Named(clean(r)),
-                Conjunct::Some { relation, filler } => Conjunct::Some {
-                    relation: relation.clone(),
-                    filler: clean(filler),
-                },
-            })
-            .collect()
+        conjuncts.to_vec()
     }
 }
 
-/// Project `corpus` onto the public set, dropping and redacting every private
-/// reference.
+/// Add the published web form of every identity, so a private URN cannot
+/// reappear as a resolvable web IRI.
+fn with_web_forms(profile: &Profile, identities: &mut HashSet<String>) {
+    let published: Vec<String> = identities
+        .iter()
+        .filter_map(|value| profile.iris.project(value))
+        .collect();
+    identities.extend(published);
+}
+
+/// Project `corpus` onto the public set, dropping every reference to a private
+/// identity. Free text is not rewritten.
 ///
 /// `extra_private` carries identities from pages the walk excluded entirely.
 ///
@@ -465,66 +558,14 @@ pub fn project(
     corpus: &Corpus,
     extra_private: &HashSet<String>,
 ) -> Result<Corpus, PublicationBlocked> {
-    project_with_redactor(profile, corpus, extra_private).map(|(corpus, _)| corpus)
-}
-
-/// The marker redactor [`project`] applies to every public record, exposed so a
-/// prose surface built from raw text (the markdown mirror) can apply exactly
-/// the same masking after its own link rewriting.
-#[derive(Debug)]
-pub struct ProseRedactor(Redactor);
-
-impl ProseRedactor {
-    /// Compile a redactor over `markers` at [`REDACTOR_SIZE_LIMIT`].
-    ///
-    /// # Errors
-    /// [`PublicationBlocked::Redactor`] when the alternation does not compile.
-    /// The caller must refuse to publish: there is no safe fallback.
-    pub fn new(markers: HashSet<String>) -> Result<Self, PublicationBlocked> {
-        Self::with_size_limit(markers, REDACTOR_SIZE_LIMIT)
-    }
-
-    /// [`ProseRedactor::new`] with an explicit compiled-program size limit, so
-    /// the refusal path can be exercised without a vault of millions of pages.
-    ///
-    /// # Errors
-    /// As [`ProseRedactor::new`].
-    pub fn with_size_limit(
-        markers: HashSet<String>,
-        size_limit: usize,
-    ) -> Result<Self, PublicationBlocked> {
-        Redactor::with_size_limit(markers, size_limit)
-            .map(Self)
-            .map_err(|e| PublicationBlocked::Redactor(e.to_string()))
-    }
-
-    /// Mask every private marker in `text` with `[private]`.
-    #[must_use]
-    pub fn redact(&self, text: &str) -> String {
-        self.0.redact(text)
-    }
-}
-
-/// [`project`], also returning the redactor it used.
-///
-/// # Errors
-/// [`PublicationBlocked::Collision`] when an identity is claimed by both a
-/// public and a private page; [`PublicationBlocked::Redactor`] when the
-/// private-marker alternation does not compile.
-#[allow(clippy::implicit_hasher)] // The build always uses the default hasher.
-pub fn project_with_redactor(
-    profile: &Profile,
-    corpus: &Corpus,
-    extra_private: &HashSet<String>,
-) -> Result<(Corpus, ProseRedactor), PublicationBlocked> {
     let split = Split::checked(&corpus.records, extra_private)?;
-    let redactor = split.redactor(profile)?;
+    let identities = split.identities(profile);
     let records: Vec<ClassRecord> = split
         .public
         .iter()
-        .map(|r| redactor.clean_record(r))
+        .map(|r| identities.clean_record(r))
         .collect();
-    Ok((corpus_of(records), ProseRedactor(redactor)))
+    Ok(corpus_of(records))
 }
 
 /// A [`Corpus`] over `records`, with the class-slug index the projection
@@ -546,7 +587,6 @@ fn corpus_of(records: Vec<ClassRecord>) -> Corpus {
 /// has passed.
 struct Split<'a> {
     public: Vec<&'a ClassRecord>,
-    private: Vec<&'a ClassRecord>,
     private_ids: HashSet<String>,
 }
 
@@ -570,46 +610,30 @@ impl<'a> Split<'a> {
         }
         Ok(Self {
             public,
-            private,
             private_ids,
         })
     }
 
-    /// The marker redactor for this division: every private identity, every
-    /// private name no public page also carries, and the published web form of
-    /// each private identity.
-    fn redactor(&self, profile: &Profile) -> Result<Redactor, PublicationBlocked> {
-        let names = |records: &[&ClassRecord]| -> HashSet<String> {
-            records
-                .iter()
-                .flat_map(|r| [r.title.clone(), r.label.clone()])
-                .filter(|s| !s.is_empty())
-                .collect()
-        };
-        let public_names = names(&self.public);
-        let private_names = names(&self.private);
-
-        let mut markers: HashSet<String> = self.private_ids.clone();
-        markers.extend(private_names.difference(&public_names).cloned());
-        for value in &self.private_ids {
-            // A redacted URN must not reappear as a resolvable web IRI.
-            if let Some(published) = profile.iris.project(value) {
-                markers.insert(published);
-            }
-        }
-        // An identity that is also a public name must not be redacted out of the
-        // public bundle; the collision check already proved no page claims
-        // both, so this only strips names that coincide.
-        for name in &public_names {
-            markers.remove(name);
-        }
-        Redactor::new(markers).map_err(|e| PublicationBlocked::Redactor(e.to_string()))
+    /// The identity sets for this division, each with its published web
+    /// forms. Names (titles, labels, aliases) are not identities and are not
+    /// in either set.
+    fn identities(&self, profile: &Profile) -> Identities {
+        let mut private = self.private_ids.clone();
+        with_web_forms(profile, &mut private);
+        let mut public: HashSet<String> = self.public.iter().flat_map(|r| identity(r)).collect();
+        with_web_forms(profile, &mut public);
+        private.retain(|id| !public.contains(id));
+        Identities { private, public }
     }
 }
 
 /// Build the public projection using the same cross-vault link resolution as
-/// the Markdown staging. Private targets are removed before resolution and
-/// closure, including aliases, fragments and targets in the sibling vault.
+/// the Markdown staging. Every public page is cleaned by
+/// [`PrivateLinks::clean_page`](crate::build::redact::PrivateLinks::clean_page),
+/// the rule the staged Markdown is rendered by, before resolution and closure,
+/// so a reference to a private page (aliases, fragments and targets in the
+/// sibling vault included) never reaches a record, and free text reaches every
+/// artefact as written.
 ///
 /// Definitions containing a private conjunct are withheld whole; removing one
 /// conjunct would weaken the author's definition. The original corpus is
@@ -623,7 +647,7 @@ pub fn project_vault_with_links(
     vocab: &Vocabulary,
     extra_private: &HashSet<String>,
     links: &crate::build::redact::PrivateLinks,
-) -> Result<(Corpus, ProseRedactor), PublicationBlocked> {
+) -> Result<Corpus, PublicationBlocked> {
     project_vault_with_links_attributed(profile, vault, vocab, extra_private, links, None)
 }
 
@@ -641,7 +665,7 @@ pub fn project_vault_with_links_attributed(
     extra_private: &HashSet<String>,
     links: &crate::build::redact::PrivateLinks,
     roster: Option<&crate::build::attribution::Roster>,
-) -> Result<(Corpus, ProseRedactor), PublicationBlocked> {
+) -> Result<Corpus, PublicationBlocked> {
     project(
         profile,
         &Corpus::build_with(vault, vocab, roster),
@@ -653,51 +677,38 @@ pub fn project_vault_with_links_attributed(
     // `links` that cleaned it: a source naming a non-public page never reaches
     // a record (version 3 only; a no-op under version 2).
     corpus.attach_sources(vault, links);
-    project_with_redactor(profile, &corpus, extra_private)
+    project(profile, &corpus, extra_private)
 }
 
 /// `vault` as the public surfaces may see it: held pages forced private, and
-/// every public page's curated links, relation targets, `defines-as` and body
-/// stripped of whatever `links` resolves to a non-public page. Links resolve
+/// every public page replaced by
+/// [`PrivateLinks::clean_page`](crate::build::redact::PrivateLinks::clean_page)'s
+/// copy of it, the copy the staged Markdown is rendered from. Links resolve
 /// from the page's own vault (`vault.kind`), then the other.
+///
+/// One thing is added for the corpus only: the curated `links` set is pinned
+/// to the public targets, including an empty set, because removing `links`
+/// would silently switch the record back to a scan of all body wikilinks.
 fn clean_vault(
     vault: &Vault,
     links: &crate::build::redact::PrivateLinks,
     vocab: &Vocabulary,
 ) -> Vault {
-    let mut cleaned = vault.clone();
+    let mut cleaned = hold_back(vault);
     for page in &mut cleaned.pages {
-        if crate::build::publish::held_back(&page.rel_path) {
-            page.frontmatter.map.insert("public".into(), false.into());
-        }
         if !crate::check::v3::state::is_public_under(page, vault.kind, vocab) {
             continue;
         }
-        // Pin the curated set, including an empty set: removing `links` would
-        // silently switch the record back to a scan of all body wikilinks.
         let public_links: Vec<serde_norway::Value> = page
             .outbound_links()
             .into_iter()
             .filter(|w| !links.is_private(vault.kind, &w.target))
             .map(|w| serde_norway::Value::String(w.to_string()))
             .collect();
-        page.frontmatter.map.retain(|key, value| {
-            if key.as_str() == Some(crate::input::definition::DEFINES_AS_KEY)
-                && links.value_has_private_target(vault.kind, value)
-            {
-                return false;
-            }
-            if let Some(clean) = links.frontmatter_value(vault.kind, value) {
-                *value = clean;
-                true
-            } else {
-                false
-            }
-        });
+        *page = links.clean_page(vault.kind, page, &mut Default::default());
         page.frontmatter
             .map
             .insert("links".into(), public_links.into());
-        page.body = links.body(vault.kind, &page.body, &mut Default::default());
     }
     cleaned
 }
@@ -705,11 +716,22 @@ fn clean_vault(
 /// `vault` with its held pages forced private and nothing else changed: the
 /// raw view the identity check reads, so a page the publish staging holds back
 /// is not counted as public.
+///
+/// A page is made private under **both** visibility rules: `public: false`
+/// (version 2, and every knowledge page) and `visibility: private` (a working
+/// page under version 3, which `is_public_under` reads instead of `public`).
+/// Writing only `public: false` left a version 3 working page in a held-back
+/// folder public by its `visibility`, so the hold did nothing.
 fn hold_back(vault: &Vault) -> Vault {
     let mut held = vault.clone();
     for page in &mut held.pages {
         if crate::build::publish::held_back(&page.rel_path) {
             page.frontmatter.map.insert("public".into(), false.into());
+            if page.frontmatter.map.contains_key("visibility") {
+                page.frontmatter
+                    .map
+                    .insert("visibility".into(), "private".into());
+            }
         }
     }
     held
@@ -746,9 +768,6 @@ pub struct MachineProjection {
     /// The knowledge projection, byte for byte what a public build projects.
     /// Every ontology artefact is emitted from it.
     pub knowledge: Corpus,
-    /// The redactor of the knowledge projection, for the surfaces that carry
-    /// knowledge prose.
-    pub redactor: ProseRedactor,
     /// The plain `working/` records, already redacted and renamed.
     pub plain: Vec<ClassRecord>,
     /// Public `working/` pages dropped because a public knowledge page has the
@@ -789,7 +808,7 @@ impl MachineProjection {
 ///   identity.
 ///
 /// # Errors
-/// [`PublicationBlocked::Collision`] or [`PublicationBlocked::Redactor`], as
+/// [`PublicationBlocked::Collision`], as
 /// [`project_vault_with_links`].
 pub fn project_machine(
     profile: &Profile,
@@ -814,7 +833,7 @@ pub fn project_machine(
 /// [`project_vault_with_links_attributed`].
 ///
 /// # Errors
-/// [`PublicationBlocked::Collision`] or [`PublicationBlocked::Redactor`], as
+/// [`PublicationBlocked::Collision`], as
 /// [`project_vault_with_links`].
 #[allow(clippy::too_many_arguments)]
 pub fn project_machine_attributed(
@@ -828,7 +847,7 @@ pub fn project_machine_attributed(
 ) -> Result<MachineProjection, PublicationBlocked> {
     use crate::input::page::VaultKind;
 
-    let (knowledge_corpus, redactor) = project_vault_with_links_attributed(
+    let knowledge_corpus = project_vault_with_links_attributed(
         profile,
         knowledge,
         vocab,
@@ -925,9 +944,8 @@ pub fn project_machine_attributed(
     let knowledge_len = cleaned_knowledge.records.len();
     let mut union = cleaned_knowledge.records;
     // A private working twin of a public knowledge page stays in the union: its
-    // shared identities are public by right and are removed, but its title,
-    // label and any identity of its own remain private, so they become markers
-    // and a public working note that names them in prose is masked.
+    // shared identities are public by right and are removed, but any identity
+    // of its own remains private, so a reference to it is removed.
     union.extend(
         working_corpus
             .records
@@ -935,7 +953,7 @@ pub fn project_machine_attributed(
             .map(|r| strip_shared_public_identity(r, &knowledge_identities)),
     );
     let split = Split::checked(&union, &union_extra)?;
-    let union_redactor = split.redactor(profile)?;
+    let union_identities = split.identities(profile);
 
     // Two plain records may not share one publish slug: `Staged` compares
     // paths as strings and `promote` would write both to one file.
@@ -959,7 +977,7 @@ pub fn project_machine_attributed(
         if !record.public || yielded_ids.contains(&record.page_id) {
             continue;
         }
-        let mut record = union_redactor.clean_record(record);
+        let mut record = union_identities.clean_record(record);
         // D2: the machine-scope page IRI is the page namespace plus the
         // working slug, so it carries no spaces and matches the record's slug.
         record.slug = working_slug(&record.page_id);
@@ -974,7 +992,6 @@ pub fn project_machine_attributed(
 
     Ok(MachineProjection {
         knowledge: knowledge_corpus,
-        redactor,
         plain,
         yielded,
     })
@@ -984,24 +1001,6 @@ pub fn project_machine_attributed(
 mod tests {
     use super::*;
     use crate::ir::model::EntityType;
-
-    #[test]
-    fn redactor_refuses_when_the_alternation_exceeds_the_size_limit() {
-        let markers: HashSet<String> = (0..64).map(|i| format!("Private Programme {i}")).collect();
-        let err = ProseRedactor::with_size_limit(markers.clone(), 16).unwrap_err();
-        assert!(matches!(err, PublicationBlocked::Redactor(_)), "{err}");
-        let ok = ProseRedactor::new(markers).unwrap();
-        assert_eq!(
-            ok.redact("see Private Programme 7 here"),
-            "see [private] here"
-        );
-    }
-
-    #[test]
-    fn an_empty_marker_set_compiles_to_no_pattern() {
-        let r = ProseRedactor::new(HashSet::new()).unwrap();
-        assert_eq!(r.redact("untouched"), "untouched");
-    }
 
     fn record(id: &str, public: bool) -> ClassRecord {
         ClassRecord {
@@ -1026,6 +1025,7 @@ mod tests {
             instance_of: Vec::new(),
             relations: IndexMap::new(),
             links: Vec::new(),
+            aliases: Vec::new(),
             body: String::new(),
             has_ontology: true,
             defines_as: Vec::new(),
@@ -1109,16 +1109,20 @@ mod tests {
         assert_eq!(p.records[1].defines_as, clean.defines_as);
     }
 
+    /// Free text is never rewritten: a private page's name in a public
+    /// record's prose, title or label is the author's text and stays as
+    /// written (ADR-OM-014, 21 December 2026). Only references are removed.
     #[test]
-    fn redacts_a_private_name_out_of_prose() {
-        let mut pub_rec = record("Pub", true);
+    fn a_private_name_in_prose_is_left_as_written() {
+        let mut pub_rec = record("Pub Secret Project notes", true);
         pub_rec.body = "Refer to Secret Project for detail; SecretProjectX is unrelated.".into();
-        let c = corpus_of(vec![pub_rec, record("Secret Project", false)]);
+        pub_rec.aliases = vec!["Secret Project".into()];
+        let c = corpus_of(vec![pub_rec.clone(), record("Secret Project", false)]);
         let p = project(&crate::profile::test_estate(), &c, &HashSet::new()).unwrap();
-        assert_eq!(
-            p.records[0].body,
-            "Refer to [private] for detail; SecretProjectX is unrelated."
-        );
+        assert_eq!(p.records[0].body, pub_rec.body);
+        assert_eq!(p.records[0].title, "Pub Secret Project notes");
+        assert_eq!(p.records[0].label, "Pub Secret Project notes");
+        assert_eq!(p.records[0].aliases, ["Secret Project"]);
     }
 
     #[test]
@@ -1136,12 +1140,26 @@ mod tests {
     }
 
     #[test]
-    fn the_http_projection_of_a_private_urn_is_redacted_too() {
+    fn a_reference_to_the_web_form_of_a_private_urn_is_dropped() {
         let mut pub_rec = record("Pub", true);
-        pub_rec.body = "See https://narrativegoldmine.com/class/secret now.".into();
+        pub_rec.links = vec![
+            Ref {
+                iri: "https://narrativegoldmine.com/class/secret".into(),
+                label: "Secret".into(),
+            },
+            Ref {
+                iri: "https://narrativegoldmine.com/class/secret#part".into(),
+                label: "Secret part".into(),
+            },
+            Ref {
+                iri: "https://narrativegoldmine.com/class/secret-sauce".into(),
+                label: "Sauce".into(),
+            },
+        ];
         let c = corpus_of(vec![pub_rec, record("Secret", false)]);
         let p = project(&crate::profile::test_estate(), &c, &HashSet::new()).unwrap();
-        assert!(p.records[0].body.contains("[private]"));
+        let kept: Vec<&str> = p.records[0].links.iter().map(|r| r.iri.as_str()).collect();
+        assert_eq!(kept, ["https://narrativegoldmine.com/class/secret-sauce"]);
     }
 
     #[test]
@@ -1186,7 +1204,7 @@ mod tests {
     }
 
     #[test]
-    fn machine_projection_masks_private_working_names_in_plain_prose() {
+    fn machine_projection_keeps_plain_prose_and_drops_links_to_private_pages() {
         use crate::input::page::{Page, Vault, VaultKind};
         let vault = |kind: VaultKind, pages: &[(&str, &str)]| Vault {
             root: std::path::PathBuf::new(),
@@ -1206,7 +1224,7 @@ mod tests {
             &[
                 (
                     "Open",
-                    "---\ntype: Note\npublic: true\n---\nRefer to Secret Project for detail.\n",
+                    "---\ntype: Note\npublic: true\n---\nRefer to Secret Project for detail; see [[Secret Project]].\n",
                 ),
                 ("Secret Project", "---\ntype: Note\n---\nHidden.\n"),
             ],
@@ -1225,7 +1243,10 @@ mod tests {
         .unwrap();
         assert_eq!(projected.plain.len(), 1);
         let record = &projected.plain[0];
-        assert_eq!(record.body.trim(), "Refer to [private] for detail.");
+        assert_eq!(
+            record.body.trim(),
+            "Refer to Secret Project for detail; see (private link)."
+        );
         assert_eq!(record.page_id, "working/Open");
         assert_eq!(record.slug, "working/open");
         assert!(!record.has_ontology && record.iri.is_empty());

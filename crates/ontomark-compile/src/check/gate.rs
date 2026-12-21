@@ -125,9 +125,27 @@ pub fn run(
     graph: Option<(&crate::build::turtle::Graph, &dyn reason::Classifier)>,
     tier: Tier,
 ) -> Verdict {
+    run_for(report, corpus, graph, tier, false)
+}
+
+/// [`run`]; with `publication`, an error on a non-public page is reported in
+/// the validate check's text but does not fail it, as in the publication
+/// build. A non-public page is never named in the verdict.
+#[must_use]
+pub fn run_for(
+    report: &validate::Report,
+    corpus: &Corpus,
+    graph: Option<(&crate::build::turtle::Graph, &dyn reason::Classifier)>,
+    tier: Tier,
+    publication: bool,
+) -> Verdict {
     let mut checks = Vec::new();
 
-    let errors = report.errors();
+    let errors = if publication {
+        report.publication_errors()
+    } else {
+        report.errors()
+    };
     let structural_ok = errors.is_empty();
     checks.push(if structural_ok {
         Check::pass(
@@ -149,7 +167,7 @@ pub fn run(
                 "{} errors across [{}]; first: {}",
                 errors.len(),
                 codes.join(", "),
-                errors[0]
+                errors[0].shown("this vault", false)
             ),
         )
     });

@@ -101,7 +101,11 @@ pub struct Generation {
     pub commit: String,
     /// `true` when the vault paths had uncommitted changes at build time.
     pub dirty: bool,
-    /// SHA-256 over every source page, path-ordered.
+    /// SHA-256 over what the build publishes, path-ordered: every staged
+    /// page (`publish/…`) as written out, and the vocabulary. A page that is
+    /// not public moves it only through a published byte
+    /// (before that it covered every source page, private ones included). The
+    /// full-source digest is in the build report, never in the bundle.
     pub content_digest: String,
     /// `sha256-12-<hex>` over the emitted asserted graph, header excluded
     /// (ADR-2128): the tail of `data/ontology.ttl`'s `owl:versionIRI`. Unlike

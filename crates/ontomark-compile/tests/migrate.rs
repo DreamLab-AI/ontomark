@@ -743,3 +743,59 @@ fn journal_boundary_existing_log_file_cannot_be_redirected_outside() {
     assert!(rollback(&root, &applied.journal).is_err());
     assert_eq!(fs::read(&external).unwrap(), before);
 }
+
+/// A migration whose `prepare` records that it ran: planning must refuse a bad
+/// layout before any migration context is read from the repository.
+struct Spy {
+    prepared: std::cell::Cell<bool>,
+}
+
+impl Migration for Spy {
+    fn id(&self) -> &str {
+        "test-spy"
+    }
+    fn version(&self) -> u32 {
+        1
+    }
+    fn description(&self) -> &str {
+        "test migration that records prepare"
+    }
+    fn kind(&self) -> Kind {
+        Kind::Syntax
+    }
+    fn transform(&self, _rel: &str, _source: &str) -> Transform {
+        Transform::Unchanged
+    }
+    fn prepare(&self, _repo_root: &Path) -> Result<Option<Box<dyn Migration>>, MigrateError> {
+        self.prepared.set(true);
+        Ok(None)
+    }
+}
+
+#[test]
+fn a_bad_layout_is_refused_before_the_migration_reads_the_repository() {
+    let (_dir, root) = seeded();
+    // Overlapping roles: the layout is invalid.
+    let bad = Profile::from_yaml("layout:\n  knowledge: knowledge\n  working: knowledge/inner\n")
+        .unwrap();
+    let spy = Spy {
+        prepared: std::cell::Cell::new(false),
+    };
+    let err = plan(&root, &BOTH, &spy, &bad).expect_err("a bad layout is refused");
+    assert!(
+        matches!(&err, MigrateError::Input(m) if m.contains("overlap")),
+        "the layout error, not a migration error: {err}"
+    );
+    assert!(
+        !spy.prepared.get(),
+        "prepare ran before the layout was checked"
+    );
+    // A role the layout lacks is refused the same way.
+    let flat = Profile::from_yaml("layout:\n  knowledge: '.'\n  working: null\n").unwrap();
+    let err = plan(&root, &BOTH, &spy, &flat).expect_err("no working vault");
+    assert!(matches!(err, MigrateError::Input(_)), "{err}");
+    assert!(
+        !spy.prepared.get(),
+        "prepare ran before root_of was checked"
+    );
+}

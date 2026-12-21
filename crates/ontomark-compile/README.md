@@ -112,9 +112,26 @@ legacy build remains the recorded compatibility route; the typed API has no
 phantom-parent or first-claimant compatibility defaults.
 
 Native builds keep the legacy estate compatibility path.
-Publication redaction resolves private aliases, fragments and sibling-vault
-references before reasoning and all public exports. `--no-redact-private-links`
-exists for recorded legacy comparisons; it is not a public-export privacy gate.
+Publication redaction is structural (`build::redact`): each public page's body
+is parsed to a tree by a CommonMark parser (`pulldown-cmark`, with GFM and
+wikilinks; raw HTML by `html5ever`'s tokenizer), read both as Obsidian and as
+the Quartz site read it (with and without math, with Quartz's text transform
+including its anchor rewrite), and every reference to a private page found
+there (a link, embed, definition, HTML URL attribute, a wikilink or IRI
+anywhere including code, or reference-field entry, resolved through aliases,
+fragments, path-qualified targets, the sibling vault, the site's slugifier and
+the corpus's tombstone list of retired pages) is removed by source range
+before reasoning and from every public export; every other byte, and free
+text, is as written. The output is read again the same ways and a page that
+would still carry a reference by these readings is refused
+(`REDACTION_REFUSED`). These readings MODEL the public readers and can be
+wrong (an earlier model missed three constructs): the check
+that decides is the corpus's own post-render scan of the real site, fed by
+`ontomark private-set`. Names written as plain words, and Markdown links or
+HTML inside closed code, are not covered. `--no-redact-private-links`
+exists for recorded legacy comparisons: it keeps the staged `publish/` tree's
+legacy bytes, links included; the records every other artefact is built from
+are cleaned in every mode. It is not a public-export privacy gate.
 
 Both compiler routes now use `ontomark-reason`'s supported fragment over Whelk.
 On the native side, the class adapter keeps legacy class closure and refuses reported

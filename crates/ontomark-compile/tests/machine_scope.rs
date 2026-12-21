@@ -180,8 +180,8 @@ fn machine_and_public_builds_share_every_ontology_artefact() {
         "the ontology digest is a function of the asserted graph alone"
     );
     assert_eq!(
-        public.generation.content_digest, machine.generation.content_digest,
-        "both loaded working/, so both digests cover the same bytes"
+        public.source_digest, machine.source_digest,
+        "both loaded working/, so both source digests cover the same bytes"
     );
     assert_eq!(public.class_count, machine.class_count);
 }
@@ -442,8 +442,31 @@ fn a_public_working_twin_of_a_public_knowledge_page_yields() {
     );
     assert!(out.join("api/pages/twin.json").is_file(), "knowledge wins");
     let summary = report.machine.unwrap();
+    let local_census = report.census.clone();
     assert_eq!(summary.yielded, 1);
     assert_eq!(summary.working_records, 1, "only the fixture note remains");
+    // The census counts as public what the bundle publishes. A
+    // twin that yields publishes no record of its own, so it is counted under
+    // its own key, not as public, and the census still balances.
+    let census = json(&out, "api/census.json");
+    let records = std::fs::read_dir(out.join("api/pages"))
+        .unwrap()
+        .chain(std::fs::read_dir(out.join("api/pages/working")).unwrap())
+        .filter_map(Result::ok)
+        .filter(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            name.ends_with(".json") && name != "_domain-index.json"
+        })
+        .count();
+    assert_eq!(
+        census["public_pages"].as_u64(),
+        Some(records as u64),
+        "{census}"
+    );
+    // The breakdown is local (`--stats`); the published census has none.
+    assert_eq!(local_census.counts["included_public_yielded"], 1);
+    assert!(census.get("counts").is_none(), "{census}");
+    assert_eq!(census["balanced"], true, "{census}");
 }
 
 #[test]
@@ -472,16 +495,27 @@ fn a_link_to_a_yielded_twin_points_at_the_knowledge_winner() {
     assert_eq!(slugs, ["twin"], "no edge to a record that does not exist");
 }
 
+/// A public page's own title is published exactly as written, even when it
+/// contains a private page's name: free text is never rewritten (ADR-OM-014,
+/// 21 December 2026). Only a reference to the private page is removed.
 #[test]
-fn public_working_text_naming_a_private_working_page_is_masked() {
+fn public_working_text_naming_a_private_working_page_is_published_as_written() {
     let (scratch, repo) = fixture_repo();
     write(
         &repo.join("working/Reading.md"),
-        &note("Reading Fixture Private Note", true, "", "Prose."),
+        &note(
+            "Reading Fixture Private Note",
+            true,
+            "",
+            "Prose naming Fixture Private Note; a link [[Fixture Private Note]].",
+        ),
     );
     let (out, _) = built(&scratch, &repo, Scope::Machine);
     let page = json(&out, "api/pages/working/reading.json");
-    assert_eq!(page["title"], "Reading [private]");
+    assert_eq!(page["title"], "Reading Fixture Private Note");
+    let text = std::fs::read_to_string(out.join("api/pages/working/reading.json")).unwrap();
+    assert!(!text.contains("[[Fixture Private Note]]"), "{text}");
+    assert!(!text.contains("[private]"), "{text}");
 }
 
 #[test]
@@ -784,10 +818,12 @@ fn two_working_pages_with_one_slug_are_refused_before_staging() {
 }
 
 #[test]
-fn a_private_working_twins_title_is_still_masked_in_public_working_prose() {
-    // Review finding 2: the private twin shares `page_id` with a public
-    // knowledge page, but its TITLE is its own and private. Dropping the whole
-    // record let that title ship unmasked in another working page's prose.
+fn a_private_working_twins_identity_is_never_published_and_public_titles_are_as_written() {
+    // The private twin shares `page_id` with a
+    // public knowledge page, but its own identity is private. Since the
+    // structural rule of 21 December 2026 a public page's title is published
+    // exactly as written, a private page's name in it included; what may never
+    // be published is a reference to the private twin (its own IRI).
     let (scratch, repo) = fixture_repo();
     write(
         &repo.join("knowledge/Nightjar.md"),
@@ -804,13 +840,11 @@ fn a_private_working_twins_title_is_still_masked_in_public_working_prose() {
     );
     write(
         &repo.join("working/Diary.md"),
-        // A plain record publishes only its title, so the title is the prose
-        // surface a private name could escape through.
         &note(
             "Diary of Project Nightjar Alpha",
             true,
             "resource: urn:ngm:class:diary\n",
-            "Body.",
+            "Body citing urn:ngm:class:nightjar-private.",
         ),
     );
     let (out, _report) = built(&scratch, &repo, Scope::Machine);
@@ -821,11 +855,14 @@ fn a_private_working_twins_title_is_still_masked_in_public_working_prose() {
         .expect("the diary record is published");
     let diary = String::from_utf8(files[diary_path].clone()).unwrap();
     assert!(
-        !diary.contains("Project Nightjar Alpha"),
-        "private twin title leaked: {diary}"
+        diary.contains("Diary of Project Nightjar Alpha"),
+        "a public title is published as written: {diary}"
     );
-    assert!(
-        diary.contains("Diary of"),
-        "the public part of the title stays: {diary}"
-    );
+    for (path, bytes) in &files {
+        let text = String::from_utf8_lossy(bytes);
+        assert!(
+            !text.contains("nightjar-private") && !text.contains("Private notes."),
+            "the private twin's identity or content reached {path}"
+        );
+    }
 }

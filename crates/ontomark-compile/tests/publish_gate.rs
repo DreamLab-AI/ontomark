@@ -163,21 +163,27 @@ fn a_credential_on_a_private_page_does_not_refuse_the_build() {
 
     let out = scratch.path().join("out");
     let vocab = Vocabulary::load(repo.join("ontology/vocabulary.yaml")).expect("vocabulary");
-    // `vault validate` reports it as an error, so the build still refuses —
-    // but on the VALIDATION error, not the publish gate. The distinction
-    // matters: the publish gate is about what leaves the machine.
-    let error = build::run(&options(&repo, &out), &profile(), &vocab, &WhelkEl)
-        .expect_err("validation still refuses");
-    assert!(
-        error
-            .downcast_ref::<build::publish::SecretsFound>()
-            .is_none(),
-        "a private page must not trip the PUBLISH gate: {error:#}"
-    );
-    assert!(
-        error.to_string().contains("validation rejected"),
-        "{error:#}"
-    );
+    // `validate` reports the credential as an error on a non-public page. It
+    // trips neither the publish gate nor the build: the page is
+    // not published and nothing published is built from it.
+    build::run(&options(&repo, &out), &profile(), &vocab, &WhelkEl)
+        .expect("an error on a non-public page does not stop publication");
+    let mut stack = vec![out.clone()];
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(&dir).expect("read_dir") {
+            let path = entry.expect("entry").path();
+            if path.is_dir() {
+                stack.push(path);
+            } else {
+                let bytes = std::fs::read(&path).expect("read");
+                assert!(
+                    !String::from_utf8_lossy(&bytes).contains(SYNTHETIC_KEY),
+                    "the private page's credential reached {}",
+                    path.display()
+                );
+            }
+        }
+    }
 }
 
 #[test]

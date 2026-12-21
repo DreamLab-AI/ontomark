@@ -286,6 +286,10 @@ pub struct ClassRecord {
     pub relations: IndexMap<&'static str, Vec<Ref>>,
     /// Curated outbound wikilinks.
     pub links: Vec<Ref>,
+    /// The page's `aliases`, trimmed and without blanks. Only name resolution
+    /// reads them (a link to an alias names this page); no artefact lists them
+    /// from here.
+    pub aliases: Vec<String>,
     /// The page body.
     pub body: String,
     /// Whether the page declared an ontology identity at all. A page without
@@ -485,7 +489,7 @@ fn v3_facts(
                 let reason = text("reason")?;
                 let target = text("resource").and_then(|r| {
                     Wikilink::parse(&r).map_or_else(
-                        || crate::check::v3::temporal::is_iri(&r).then_some(r),
+                        || safe_iri(&r),
                         |link| Some(resolve(&link.target, link.label()).iri),
                     )
                 });
@@ -533,7 +537,7 @@ fn statements_of(
     };
     let iri_of = |text: &str| -> Option<String> {
         Wikilink::parse(text).map_or_else(
-            || is_safe_iri(text).then(|| text.to_owned()),
+            || safe_iri(text),
             |link| Some(resolve(&link.target, link.label()).iri),
         )
     };
@@ -581,9 +585,11 @@ fn statements_of(
         .collect()
 }
 
-/// An IRI that can be written between `<` and `>` in Turtle unescaped.
-fn is_safe_iri(s: &str) -> bool {
-    crate::check::v3::temporal::is_iri(s)
+/// The IRI an author-written value publishes as: valid IRIs unchanged, a
+/// pasted URL with characters the grammar forbids percent-encoded, and
+/// anything that cannot be an IRI `None` (so it is never written).
+fn safe_iri(s: &str) -> Option<String> {
+    crate::iri::encode_iri(s).ok()
 }
 
 impl Corpus {
@@ -715,6 +721,12 @@ impl Corpus {
                         label: w.label().to_owned(),
                     })
                     .collect(),
+                aliases: fm
+                    .strings("aliases")
+                    .into_iter()
+                    .map(|a| a.trim().to_owned())
+                    .filter(|a| !a.is_empty())
+                    .collect(),
                 body: page.body.clone(),
                 has_ontology: fm.has("resource") || fm.has("type"),
                 defines_as: definition_of(page, vocab, &resolve),
@@ -804,11 +816,15 @@ impl Corpus {
                     SourceTarget::Unresolved => {
                         if crate::input::frontmatter::Wikilink::parse(&resource).is_some()
                             || resource.starts_with("urn:visionflow:page:")
-                            || !is_safe_iri(&resource)
                         {
                             continue;
                         }
-                        resource
+                        // Never written unless it is a valid IRI; `validate`
+                        // reports a URL that cannot be made one (`INVALID_SOURCE_IRI`).
+                        let Some(iri) = safe_iri(&resource) else {
+                            continue;
+                        };
+                        iri
                     }
                 };
                 facts.sources.push(SourceFact {

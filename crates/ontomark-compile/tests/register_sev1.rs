@@ -105,35 +105,6 @@ fn control_clean_vault_builds_and_validates() {
     );
 }
 
-/// S1.1 — the prose redactor must fail CLOSED.
-///
-/// Reproduced `ir/projection.rs:232` (`Regex::new(..).ok()` left `pattern: None`)
-/// and `:243-245` (`redact` then returned the text unchanged). The limit is
-/// unreachable through `build::run` at any feasible vault size (measured: 100k
-/// titles still compile, literals take the aho-corasick path), so the refusal
-/// is driven through the redactor's own API with an injected size limit: the
-/// build path calls exactly this constructor and propagates its error as
-/// `PublicationBlocked::Redactor`.
-#[test]
-fn s1_1_redactor_refuses_rather_than_fails_open() {
-    use ontomark_compile::ir::projection::{ProseRedactor, PublicationBlocked};
-    use std::collections::HashSet;
-    let markers: HashSet<String> = (0..256)
-        .map(|i| format!("Confidential Programme Codename {i:05}"))
-        .collect();
-    match ProseRedactor::with_size_limit(markers.clone(), 8) {
-        Err(PublicationBlocked::Redactor(_)) => {}
-        Err(other) => panic!("S1.1: refused, but not as a redactor failure: {other}"),
-        Ok(_) => panic!("S1.1: an 8-byte program limit must not compile 256 markers"),
-    }
-    // And the default limit still redacts: fail-closed must not mean refuse-always.
-    let redactor = ProseRedactor::new(markers).expect("the default limit compiles");
-    assert_eq!(
-        redactor.redact("about Confidential Programme Codename 00042, see"),
-        "about [private], see"
-    );
-}
-
 /// S1.2 — the credential scan covers the body only, but `render` publishes the
 /// re-rendered frontmatter.
 ///

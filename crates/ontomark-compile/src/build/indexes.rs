@@ -196,7 +196,7 @@ pub fn scaffold_index_with_aliases(
         }
         if !al.is_empty() {
             // An empty list MUST be omitted, as empty relation lists are.
-            entry.insert("al".into(), json!(al));
+            entry.insert(crate::bundle::ALIAS_KEY.into(), json!(al));
         }
         entry.extend(record.attestations.clone());
         entry.insert("review_binding".into(), json!({"current": record.certification.current, "stale": record.certification.stale, "unbound": record.certification.unbound}));
@@ -474,6 +474,7 @@ mod tests {
             instance_of: Vec::new(),
             relations: IndexMap::new(),
             links: Vec::new(),
+            aliases: Vec::new(),
             body: String::new(),
             has_ontology: true,
             defines_as: Vec::new(),
@@ -515,9 +516,14 @@ mod tests {
             &aliases,
             "T",
         );
-        assert_eq!(doc["classes"]["potassium"]["al"], json!(["Kalium", "K"]));
+        assert_eq!(
+            doc["classes"]["potassium"][crate::bundle::ALIAS_KEY],
+            json!(["Kalium", "K"])
+        );
         // Only its own title: nothing to list, so no key.
-        assert!(doc["classes"]["sodium"].get("al").is_none());
+        assert!(doc["classes"]["sodium"]
+            .get(crate::bundle::ALIAS_KEY)
+            .is_none());
 
         // Without an alias map the document is byte-for-byte the old one.
         let plain = scaffold_index(&corpus, &Closure::default(), &HashMap::new(), "T");
@@ -546,9 +552,34 @@ mod tests {
         );
         let index: crate::bundle::ScaffoldIndex = serde_json::from_value(doc).unwrap();
         assert_eq!(
-            index.classes["potassium"].extensions["al"],
+            index.classes["potassium"].extensions[crate::bundle::ALIAS_KEY],
             json!(["Kalium"])
         );
+    }
+
+    #[test]
+    fn scaffold_emits_aliases_under_the_published_alias_key() {
+        // The wire name is part of the scaffold-v1 contract that consumers
+        // read through `bundle::ALIAS_KEY`: renaming it is a breaking change
+        // and must fail here first.
+        assert_eq!(crate::bundle::ALIAS_KEY, "al");
+        let a = record("Potassium", true);
+        let mut aliases = HashMap::new();
+        aliases.insert(a.page_id.clone(), vec!["Kalium".to_owned()]);
+        let doc = scaffold_index_with_aliases(
+            &corpus_of(vec![a]),
+            &Closure::default(),
+            &HashMap::new(),
+            &aliases,
+            "T",
+        );
+        let entry = doc["classes"]["potassium"].as_object().unwrap();
+        let alias_keys: Vec<&String> = entry
+            .iter()
+            .filter(|(_, v)| **v == json!(["Kalium"]))
+            .map(|(k, _)| k)
+            .collect();
+        assert_eq!(alias_keys, vec![crate::bundle::ALIAS_KEY]);
     }
 
     #[test]

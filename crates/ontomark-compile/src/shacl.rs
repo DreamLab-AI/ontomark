@@ -107,7 +107,12 @@
 //! | `UNTERMINATED_FENCE` | procedural | page body text |
 //! | `SECRET_DETECTED` | procedural | page body and frontmatter text |
 //! | `UNCLOSED_FRONTMATTER` | procedural | file structure: the fence never closes |
+//! | `MALFORMED_JOURNAL` | procedural | YAML syntax: a journal's frontmatter does not parse, so there is no data graph |
+//! | `MALFORMED_HELD_BACK_PAGE` | procedural | the same, for any other page in a place that is never published |
 //! | `INVALID_PUBLIC_FLAG` | procedural | publication permission must be a YAML bool, not a string |
+//! | `VISIBILITY_CONFLICT` | procedural | `public` and `visibility` disagree; the page reads as private (warning) |
+//! | `INVALID_IDENTITY_IRI` | procedural | RFC 3987 IRI grammar of `resource`, `page_resource` and the slug-formed IRI, as written and in their published web form; SHACL Core has no IRI-grammar test |
+//! | `REDACTION_REFUSED` | procedural | a public page's body, read as a CommonMark tree, holds a reference to a non-public page that redaction cannot remove safely (an HTML tag left open, or a reference left after redaction) |
 //!
 //! Note 1: `MISSING_CLASS_IRI` and the `resource` half of `MISSING_REQUIRED`
 //! cannot fire in `validate`, because a page without `resource` has an identity
@@ -288,7 +293,27 @@ pub const RULES: &[Rule] = &[
     procedural("UNTERMINATED_FENCE", "page body text"),
     procedural("SECRET_DETECTED", "page body and frontmatter text"),
     procedural("UNCLOSED_FRONTMATTER", "file structure: the fence never closes"),
+    procedural(
+        "MALFORMED_JOURNAL",
+        "YAML syntax: a journal's frontmatter does not parse, so there is no data graph",
+    ),
+    procedural(
+        "MALFORMED_HELD_BACK_PAGE",
+        "YAML syntax, for any other page in a place that is never published",
+    ),
     procedural("INVALID_PUBLIC_FLAG", "publication permission must be a YAML bool, not a string"),
+    procedural(
+        "VISIBILITY_CONFLICT",
+        "`public` and `visibility` disagree; the page reads as private (warning)",
+    ),
+    procedural(
+        "INVALID_IDENTITY_IRI",
+        "RFC 3987 grammar of a page's own identifiers, as written and in their web form; SHACL Core has no IRI-grammar test",
+    ),
+    procedural(
+        "REDACTION_REFUSED",
+        "a public page's Markdown body, read as a tree, holds a reference to a non-public page the redactor cannot remove safely",
+    ),
 ];
 
 // ---------------------------------------------------------------------------

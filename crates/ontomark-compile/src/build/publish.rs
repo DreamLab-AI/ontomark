@@ -131,7 +131,7 @@ pub struct Staging {
 /// This list holds only the *site-only* hold-backs. The unpublished namespaces
 /// ([`UNPUBLISHED_DIRS`]) are applied through [`is_unpublished`], so the two
 /// lists never restate each other (estate register ER-18).
-const HELD_BACK_DIRS: &[&str] = &["misc"];
+pub const HELD_BACK_DIRS: &[&str] = ontomark_parse::visibility::SITE_HELD_BACK_DIRS;
 
 /// `true` when a page path (relative to its vault root) is outside the
 /// publish scope.
@@ -165,15 +165,21 @@ fn tree_dir(kind: crate::input::page::VaultKind) -> &'static str {
 ///
 /// The frontmatter is re-rendered rather than copied so a malformed or
 /// non-canonical source block cannot reach the published bytes, and the body
-/// follows it verbatim — it is the prose the author wrote.
+/// follows it verbatim: it is the prose the author wrote. With `links` the page
+/// rendered is [`PrivateLinks::clean_page`]'s, the same cleaned page the corpus
+/// (and so every other artefact) is built from: references to pages that are
+/// not public are removed and every other byte is as written.
 fn render(page: &Page, links: Option<&PrivateLinks>, vault: &Vault, tally: &mut Tally) -> String {
-    let mut front = page.frontmatter.render().unwrap_or_default();
-    let mut body = page.body.trim_end().to_owned();
-    if let Some(links) = links {
-        front = links.frontmatter(vault.kind, &front, tally);
-        body = links.body(vault.kind, &body, tally);
-    }
-    let body = body.as_str();
+    let cleaned;
+    let page = match links {
+        Some(links) => {
+            cleaned = links.clean_page(vault.kind, page, tally);
+            &cleaned
+        }
+        None => page,
+    };
+    let front = page.frontmatter.render().unwrap_or_default();
+    let body = page.body.trim_end();
     if body.is_empty() {
         front
     } else {
@@ -231,11 +237,12 @@ pub fn stage_redacted_with(
         // `vault validate`.
         let tree = tree_dir(vault.kind);
         for page in &vault.pages {
+            // A held-back page is neither considered nor published.
             if held_back(&page.rel_path) {
                 continue;
             }
             counts.considered += 1;
-            if !crate::check::v3::state::is_public_in(page, vault.kind, vocab) {
+            if !crate::check::v3::state::is_published_in(page, vault.kind, vocab) {
                 continue;
             }
             counts.published += 1;
@@ -304,9 +311,11 @@ fn index_page(staging: &Staging) -> String {
     let _ = writeln!(out, "public: true");
     let _ = writeln!(out, "published_count: {total}");
     let _ = writeln!(out, "by_vault:");
+    // Published counts only: how many pages a vault holds that are not
+    // published is not the public's to read. The
+    // considered count stays in the build's local report (`--stats`).
     for (vault, counts) in &staging.per_vault {
         let _ = writeln!(out, "  {vault}:");
-        let _ = writeln!(out, "    considered: {}", counts.considered);
         let _ = writeln!(out, "    published: {}", counts.published);
     }
     let _ = writeln!(out, "---");
@@ -328,8 +337,8 @@ fn index_page(staging: &Staging) -> String {
         };
         let _ = writeln!(
             out,
-            "- `{vault}/`: {} of {} page(s), under `/{tree}/`",
-            counts.published, counts.considered,
+            "- `{vault}/`: {} page(s), under `/{tree}/`",
+            counts.published,
         );
     }
     out
@@ -412,6 +421,65 @@ mod tests {
         }
     }
 
+    /// The staged page keeps every free-text byte the author wrote, a private
+    /// page's name in prose included, and loses only its references to a
+    /// private page (ADR-OM-014, 21 December 2026).
+    #[test]
+    fn a_staged_page_loses_its_references_and_keeps_its_free_text() {
+        use super::*;
+        use crate::input::page::VaultKind;
+        let v3 = crate::input::vocabulary::Vocabulary::from_yaml_str(
+            "version: 3\nnamespace: \"urn:ngm:class:\"\nrelations:\n  requires: { owl: \"vc:requires\" }\nscalars:\n  summary: { type: text }\n  keywords: { type: list }\n",
+        )
+        .unwrap();
+        let page = |id: &str, text: &str| {
+            Page::parse(format!("/v/{id}.md"), format!("{id}.md"), id, text).unwrap()
+        };
+        let knowledge = Vault {
+            root: std::path::PathBuf::from("/v"),
+            kind: VaultKind::Knowledge,
+            pages: vec![
+                page(
+                    "Open",
+                    "---\ntype: Class\npublic: true\ntitle: Open soundcheck\ntags: [soundcheck]\nsummary: 'on Hidden Prototype, see urn:ngm:class:hidden-prototype'\nkeywords: [anchor, Hidden Prototype]\nrequires: ['[[Hidden Prototype]]', '[[Other]]']\n---\nNames Hidden Prototype; links [[Hidden Prototype]].\n",
+                ),
+                page("Other", "---\ntype: Class\npublic: true\n---\nx\n"),
+                page(
+                    "Hidden Prototype",
+                    "---\ntype: Class\npublic: false\nresource: urn:ngm:class:hidden-prototype\n---\nsecret body\n",
+                ),
+                page("soundcheck", "---\ntype: Class\npublic: false\n---\nx\n"),
+            ],
+            journals: Vec::new(),
+            skipped: Vec::new(),
+        };
+        let links = PrivateLinks::new_with(&[&knowledge], Some(&v3));
+        let staging = stage_redacted_with(&[&knowledge], Some(&links), Some(&v3)).unwrap();
+        let open = &staging
+            .files
+            .iter()
+            .find(|f| f.path == "publish/pages/Open.md")
+            .unwrap()
+            .content;
+        let (front, body) = open
+            .strip_prefix("---\n")
+            .unwrap()
+            .split_once("---\n")
+            .unwrap();
+        let yaml: serde_norway::Value = serde_norway::from_str(front).unwrap();
+        assert_eq!(yaml["title"].as_str(), Some("Open soundcheck"));
+        assert_eq!(yaml["tags"][0].as_str(), Some("soundcheck"));
+        assert_eq!(
+            yaml["summary"].as_str(),
+            Some("on Hidden Prototype, see (private link)")
+        );
+        assert_eq!(yaml["keywords"][1].as_str(), Some("Hidden Prototype"));
+        assert_eq!(yaml["requires"].as_sequence().unwrap().len(), 1);
+        assert_eq!(yaml["requires"][0].as_str(), Some("[[Other]]"));
+        assert_eq!(body, "\nNames Hidden Prototype; links (private link).\n");
+        assert!(!open.contains("[[Hidden Prototype]]") && !open.contains("hidden-prototype"));
+    }
+
     use super::*;
     use crate::input::page::VaultKind;
     use crate::input::vocabulary::Vocabulary;
@@ -444,6 +512,11 @@ mod tests {
                     "Legacy Flag",
                     "---\ntype: Note\npublic: true\nvisibility: shared\n---\nProse.\n",
                 ),
+                ("Flag Only", "---\ntype: Note\npublic: true\n---\nProse.\n"),
+                (
+                    "Split",
+                    "---\ntype: Note\npublic: false\nvisibility: public\n---\nProse.\n",
+                ),
             ],
         );
         let names = |vocab: Option<&Vocabulary>| -> Vec<String> {
@@ -458,8 +531,12 @@ mod tests {
         let v3 = Vocabulary::from_yaml_str("version: 3\n").unwrap();
         let v2 = Vocabulary::from_yaml_str("version: 2\n").unwrap();
         assert_eq!(names(Some(&v3)), ["publish/working/Visible.md"]);
-        assert_eq!(names(Some(&v2)), ["publish/working/Legacy Flag.md"]);
-        assert_eq!(names(None), ["publish/working/Legacy Flag.md"]);
+        // `Legacy Flag` says `public: true` but `visibility: shared`, and
+        // `Split` the reverse: a page is public only if no field says
+        // otherwise (ruling of 2026-12-20), so neither is staged under either
+        // vocabulary.
+        assert_eq!(names(Some(&v2)), ["publish/working/Flag Only.md"]);
+        assert_eq!(names(None), ["publish/working/Flag Only.md"]);
     }
 
     #[test]
@@ -619,7 +696,7 @@ mod tests {
             "{}",
             index.content
         );
-        assert!(index.content.contains("considered: 1"), "{}", index.content);
+        assert!(!index.content.contains("considered"), "{}", index.content);
         assert!(
             index.content.contains("\npublic: true\n"),
             "{}",

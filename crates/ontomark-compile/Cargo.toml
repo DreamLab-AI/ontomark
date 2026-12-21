@@ -36,6 +36,13 @@ indexmap = { workspace = true }
 thiserror = { workspace = true }
 anyhow = "1"
 regex = "1"
+# IRI grammar (RFC 3987) and percent-encoding: the same crates the RDF
+# parsers in the dev-dependencies use; nothing here is hand-written.
+oxiri = "0.3.1"
+percent-encoding = "2.3"
+# The build parses every Turtle file it emits with a strict parser and
+# refuses to write a bundle that fails (`build::turtle::check_strict`).
+oxttl = "0.2.4"
 # Unified-diff rendering for `PatchProposal`; the applier in `write::diff`
 # splits lines exactly as this crate does.
 similar = { version = "2", default-features = false, features = ["text"] }
@@ -46,19 +53,36 @@ hex = "0.4"
 # npub <-> hex key conversion (NIP-19 bech32); exact pin, never hand-rolled.
 bech32 = "=0.11.1"
 time = { version = "0.3", features = ["formatting", "parsing", "macros", "serde"] }
+# Structural redaction (`build::redact`) reads a page body as a tree, never
+# line by line: a CommonMark parser with GFM tables, footnotes and Obsidian
+# wikilinks that reports source offsets, so a redaction rewrites the source
+# by byte range and leaves every other byte as written.
+pulldown-cmark = { version = "0.13.6", default-features = false }
+# Raw HTML in a page (blocks and inline tags) is read by the WHATWG tokenizer
+# of the Servo project, for every URL-bearing attribute in every quoting
+# style. 0.38 is the version `htmd` (ontomark-source) already locks.
+html5ever = "0.38"
+# Private IRIs are found anywhere in text, case-insensitively in the scheme
+# and authority, by one automaton over every private IRI.
+aho-corasick = "1"
+# Link targets are read without Unicode format characters (general category
+# Cf, the bidirectional controls among them), as readers that normalise names
+# read them. The version `ontomark-ingest` already locks.
+unicode-general-category = "1.1"
 
 [dev-dependencies]
 # Independent pre-migration backend oracle for shared-classifier parity tests.
 whelk-el = { path = "../whelk-el", version = "0.1.1" }
 tempfile = "3"
+# Generated bodies for the redactor's property test.
+proptest = "1"
 # Independent JSON-LD 1.1 parser (oxigraph project) that checks the JSON-LD
 # serialisation against the Turtle in the tests (with oxttl and oxrdf below).
 oxjsonld = "0.2"
-# W3C conformance and writer round-trip tests (conformance/w3c).
-oxttl = "0.2.4"
+# W3C conformance and writer round-trip tests (conformance/w3c); oxttl,
+# also used there, is a normal dependency.
 oxrdf = { version = "0.3.4", features = ["rdfc-10"] }
 oxrdfxml = "0.2.4"
-oxiri = "0.3.1"
 
 [lints]
 workspace = true
@@ -83,6 +107,14 @@ required-features = ["whelk-el"]
 
 [[test]]
 name = "m0002"
+required-features = ["whelk-el"]
+
+[[test]]
+name = "iri_encoding"
+required-features = ["whelk-el"]
+
+[[test]]
+name = "identity_iri"
 required-features = ["whelk-el"]
 
 [[test]]
