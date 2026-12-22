@@ -173,6 +173,22 @@ fn iri_end(text: &str, at: &Range<usize>) -> usize {
     furthest
 }
 
+/// Where the link address that opens with the `(` at `open` ends: CommonMark
+/// lets it hold brackets, and parentheses in pairs, and no white space.
+fn address_end(text: &str, open: usize) -> Option<usize> {
+    let mut depth = 0_usize;
+    for (i, c) in text[open..].char_indices() {
+        match c {
+            '(' => depth += 1,
+            ')' if depth == 1 => return Some(open + i + 1),
+            ')' => depth -= 1,
+            c if c.is_whitespace() => return None,
+            _ => {}
+        }
+    }
+    None
+}
+
 /// Where the `!` stands that makes a link written after `text` an embed, which
 /// is removed whole. The site deletes the comments between the two before it
 /// reads, so they are part of the embed.
@@ -243,14 +259,10 @@ fn render(pieces: &[Piece]) -> (String, Vec<Range<usize>>) {
     );
     // `](…)` closes a link whose address holds a private one: the address goes
     // with the link, words written against the private IRI inside it included.
-    let address = regex::Regex::new(r"\]\([^()\s]*\)").unwrap();
-    let addresses: Vec<Range<usize>> = address
-        .find_iter(&text)
-        .filter(|m| {
-            gone.iter()
-                .any(|g| m.start() < g.start && g.start < m.end())
-        })
-        .map(|m| m.range())
+    let addresses: Vec<Range<usize>> = text
+        .match_indices("](")
+        .filter_map(|(at, _)| Some(at..address_end(&text, at + 1)?))
+        .filter(|m| gone.iter().any(|g| m.start < g.start && g.start < m.end))
         .collect();
     // `[[…|label]](…)` is one link to CommonMark, and its text is itself a
     // private reference: the link goes whole, label included.
@@ -377,6 +389,23 @@ fn a_comment_between_an_embed_mark_and_its_link_goes_with_the_embed() {
             "Word0".to_owned(),
             "]]".to_owned(),
         ),
+    ];
+    assert_eq!(conserved(&pieces), Ok(()));
+}
+
+#[test]
+fn a_private_link_in_the_address_of_another_goes_with_it() {
+    let text = |t: &str| Piece::Text(t.to_owned());
+    let pieces = [
+        Piece::Reference("[[Secret Thing]]".into(), String::new(), String::new()),
+        text("("),
+        Piece::Reference(
+            "[".to_owned(),
+            "Word0".to_owned(),
+            "](Secret%20Thing.md)".to_owned(),
+        ),
+        Piece::Iri(PRIVATE_IRI.to_owned()),
+        text(")"),
     ];
     assert_eq!(conserved(&pieces), Ok(()));
 }
