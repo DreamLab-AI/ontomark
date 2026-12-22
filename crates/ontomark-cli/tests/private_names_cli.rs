@@ -236,6 +236,39 @@ fn other_letter_case_is_counted_as_a_warning_and_does_not_block() {
     assert!(!out.to_lowercase().contains("quiet lantern"), "{out}");
 }
 
+/// Only a value that is one URN or DID is spared the other-letter-case warning:
+/// an identifier is lower case by rule. Text and tags with a colon are not.
+#[test]
+fn only_a_single_urn_or_did_is_read_as_an_identifier() {
+    for (extra, counted) in [
+        ("tags: ['See: quiet lantern']\n", true),
+        ("tags: ['topic:quiet_lantern']\n", true),
+        ("tags: ['urn:x:1 quiet lantern']\n", true),
+        ("tags: ['urn:x:quiet_lantern']\n", false),
+        ("tags: ['did:x:quiet_lantern']\n", false),
+    ] {
+        let repo = repo("x");
+        write(
+            &repo.path().join("knowledge/Open Quay.md"),
+            &class("Open Quay", true, extra, "x"),
+        );
+        let (code, out) = run(repo.path(), &["gate"]);
+        assert_eq!(code, 0, "{extra}: {out}");
+        assert_eq!(
+            out.contains("1 mention(s) of 1 name(s) on 1 page(s)"),
+            counted,
+            "{extra}: {out}"
+        );
+    }
+    let repo = repo("x");
+    write(
+        &repo.path().join("knowledge/Open Quay.md"),
+        &class("Open Quay", true, "tags: ['urn:x:Quiet_Lantern']\n", "x"),
+    );
+    let (code, out) = run(repo.path(), &["gate"]);
+    assert_eq!(code, 1, "its own letter case blocks there too: {out}");
+}
+
 #[test]
 fn names_are_shown_on_a_local_terminal_only() {
     let repo = repo("The Quiet Lantern.");
