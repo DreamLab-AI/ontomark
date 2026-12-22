@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 468ebec66487befb14d361da6b67757adf222cf9
+verified_commit: f234cc1b579932b41457da5bfb54457f34e814d5
 verified_paths: [crates/ontomark-compile/src/profile/layout.rs, crates/ontomark-compile/src/profile.rs, crates/ontomark-compile/src/input/page.rs, crates/ontomark-compile/src/input/vocabulary.rs, crates/ontomark-compile/src/build/mod.rs, crates/ontomark-compile/src/migrate/plan.rs, crates/ontomark-cli/src/main.rs, crates/ontomark-cli/src/migrate_cmd.rs, crates/ontomark-cli/tests/layout_contract.rs, crates/ontomark-compile/src/check/bodies.rs, crates/ontomark-compile/src/check/repair.rs, crates/ontomark-compile/src/migrate/apply.rs, crates/ontomark-compile/src/migrate/journal.rs, crates/ontomark-compile/tests/migrate.rs, crates/ontomark-compile/src/migrate/m0002/mod.rs]
 owner: jjohare
 review_trigger: a change to root discovery, role placement, exclusions or a consumer adopting these checks
@@ -202,3 +202,7 @@ Re-verified after one change: an unreadable page in a place that is never publis
 ## Re-verification — 2026-12-22 (the private-name gate)
 
 Re-verified. The governed paths changed for the gate check described in ADR-OM-014 (note of 22 December 2026). Nothing this record decided depends on it.
+
+## Re-verification — 2026-12-22 (the private-name check, second round)
+
+Re-verified. The governed paths changed for ADR-OM-014 (second note of 22 December 2026). One change touches this record's subject: the loader now reports a file whose suffix is `.MD` in another letter case as skipped, where it passed over it in silence. Which files are pages is unchanged.
