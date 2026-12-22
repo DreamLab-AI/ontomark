@@ -183,13 +183,17 @@ fn render(pieces: &[Piece]) -> (String, Vec<Range<usize>>) {
     let mut text = String::new();
     let mut gone: Vec<Range<usize>> = Vec::new();
     let mut iris = Vec::new();
+    let mut references: Vec<Range<usize>> = Vec::new();
+    let comments = regex::Regex::new(r"%%[\s\S]*?%%").unwrap();
     for piece in pieces {
         match piece {
             Piece::Text(t) => text.push_str(t),
             Piece::Reference(before, label, after) => {
                 let at = text.len();
-                // A `!` before a link makes it an embed, removed whole.
-                let embed = text.ends_with('!') && before.starts_with('[');
+                // A `!` before a link makes it an embed, removed whole; a
+                // comment between them is deleted before the site reads.
+                let embed = (text.ends_with('!') || comments.replace_all(&text, "").ends_with('!'))
+                    && before.starts_with('[');
                 text.push_str(before);
                 if embed {
                     text.push_str(label);
@@ -206,6 +210,7 @@ fn render(pieces: &[Piece]) -> (String, Vec<Range<usize>>) {
                 if !after.is_empty() {
                     gone.push(at..text.len());
                 }
+                references.push(at - label.len() - before.len()..text.len());
             }
             Piece::Iri(i) => {
                 iris.push(text.len()..text.len() + i.len());
@@ -233,16 +238,22 @@ fn render(pieces: &[Piece]) -> (String, Vec<Range<usize>>) {
     // `](…)` closes a link whose address holds a private one: the address goes
     // with the link, words written against the private IRI inside it included.
     let address = regex::Regex::new(r"\]\([^()\s]*\)").unwrap();
+    let addresses: Vec<Range<usize>> = address
+        .find_iter(&text)
+        .filter(|m| {
+            gone.iter()
+                .any(|g| m.start() < g.start && g.start < m.end())
+        })
+        .map(|m| m.range())
+        .collect();
+    // `[[…|label]](…)` is one link to CommonMark, and its text is itself a
+    // private reference: the link goes whole, label included.
     gone.extend(
-        address
-            .find_iter(&text)
-            .filter(|m| {
-                gone.iter()
-                    .any(|g| m.start() < g.start && g.start < m.end())
-            })
-            .map(|m| m.range())
-            .collect::<Vec<_>>(),
+        references
+            .into_iter()
+            .filter(|r| addresses.iter().any(|a| a.start + 1 == r.end)),
     );
+    gone.extend(addresses);
     gone.sort_by_key(|r| r.start);
     (text, gone)
 }
@@ -299,6 +310,36 @@ fn a_word_the_site_glues_to_a_private_iri_by_deleting_a_comment_goes_with_it() {
         text("%%"),
         text("/"),
         text("Word0"),
+    ];
+    assert_eq!(conserved(&pieces), Ok(()));
+}
+
+/// A private link in the text of a link to a private address.
+#[test]
+fn a_private_link_inside_a_private_link_goes_whole() {
+    let pieces = [
+        Piece::Reference(
+            "[[Secret Thing|".to_owned(),
+            "Word0".to_owned(),
+            "]]".to_owned(),
+        ),
+        Piece::Text("(".to_owned()),
+        Piece::Iri(PRIVATE_IRI.to_owned()),
+        Piece::Text(")".to_owned()),
+    ];
+    assert_eq!(conserved(&pieces), Ok(()));
+}
+
+/// `![[…]]` is an embed when a comment stands between the `!` and the link.
+#[test]
+fn a_link_a_deleted_comment_turns_into_an_embed_goes_whole() {
+    let text = |s: &str| Piece::Text(s.to_owned());
+    let label = "Word0".to_owned();
+    let pieces = [
+        text("!"),
+        text("%%"),
+        text("%%"),
+        Piece::Reference("[[Secret Thing|".to_owned(), label, "]]".to_owned()),
     ];
     assert_eq!(conserved(&pieces), Ok(()));
 }
