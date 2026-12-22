@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 8ab86d0e7428d42fdf12294a5df59c2f00857edf
+verified_commit: aa33e74c60f8421ddbb269c9ed026fbe06e30da7
 verified_paths: [crates/ontomark-cli/src/main.rs, crates/ontomark-compile/tests/machine_scope.rs]
 owner: jjohare
 review_trigger: "a DEPRECATION.md step changes a producer, a consumer projection or the generation identity; VisionClaw ADR-2137 or Agentbox ADR-2136 is accepted or rejected"
