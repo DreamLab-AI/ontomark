@@ -737,7 +737,7 @@ fn with_web_forms(profile: &Profile, identities: &mut HashSet<String>) {
 }
 
 /// Project `corpus` onto the public set, dropping every reference to a private
-/// identity and masking the private names 0.16.0 masked ([`Mask`]).
+/// identity and masking the private names 0.16.0 masked (`Mask`).
 ///
 /// `extra_private` carries identities from pages the walk excluded entirely.
 ///
