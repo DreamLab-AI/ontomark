@@ -11,12 +11,16 @@
 set -euo pipefail
 dir="${1:-$(git rev-parse --show-toplevel)/conformance/golden}"
 [ -d "$dir" ] || { echo "golden-names: no such directory: $dir" >&2; exit 2; }
-# A directory of pages followed by anything but the aggregate `*`. The scripts
-# and prose in the directory describe these paths, so only captures are read.
-pattern='(api/pages|api/markdown|okf/concepts|publish/(pages|working)|(^|[" ])(pages|working|knowledge))/[^*"[:space:]]'
-if hits="$(grep -rEcI "$pattern" "$dir" --exclude='*.sh' --exclude='*.md' --exclude=MANIFEST | grep -v ':0$')"; then
-  echo "error: a golden capture names pages (file:lines; the names are not printed):" >&2
+# A directory of pages followed by anything but the aggregate `*`, in every file:
+# captures, manifests, scripts and prose alike. `knowledge/assets` and
+# `working/assets` are the asset store, not pages. grep -P for the look-aheads.
+pattern='(?<![\w.-])(api/pages|api/markdown|okf/concepts|(publish/)?(pages|working|knowledge))/(?!assets(?![\w.-]))[^\s*"`|)<\\]'
+rc=0
+hits="$(cd "$dir" && grep -rcaP "$pattern" .)" || rc=$?
+[ "$rc" -le 1 ] || { echo "golden-names: grep failed" >&2; exit 2; }
+if hits="$(grep -v ':0$' <<<"$hits")"; then
+  echo "error: a file beside the golden captures names a page (file:lines; the names are not printed):" >&2
   echo "$hits" >&2
   exit 1
 fi
-echo "ok: no golden capture names a page"
+echo "ok: no file under the golden captures names a page"

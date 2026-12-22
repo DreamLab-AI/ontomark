@@ -60,7 +60,7 @@ jobs:
       - run: cargo test --locked -p ontomark-consumer-contract
   adr-ledger:
     # Estate ADR ledger gate (docs/adr/.ledger.json). The checker is fetched from
-    # agentbox at a pinned commit and verified against a pinned sha256 by
+    # Stratum (public) at a pinned commit and verified against a pinned sha256 by
     # scripts/adr-ledger.sh; nothing is vendored.
     runs-on: ubuntu-latest
     steps:
