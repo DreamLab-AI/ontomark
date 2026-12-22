@@ -8,7 +8,7 @@ activation_status: staged
 supersedes: []
 superseded_by: []
 amends: [ADR-OM-012]
-verified_commit: f234cc1b579932b41457da5bfb54457f34e814d5
+verified_commit: 956046f5517fa6762da9f19519e3f2392ffd3a08
 verified_paths: [crates/ontomark-compile/src/input/vocabulary.rs, crates/ontomark-compile/src/input/time.rs, crates/ontomark-compile/src/input/principal.rs, crates/ontomark-compile/src/input/okf.rs, crates/ontomark-compile/src/check/v3, crates/ontomark-compile/src/check/validate.rs, crates/ontomark-compile/src/build/attribution.rs, crates/ontomark-compile/src/build/turtle.rs, crates/ontomark-compile/src/build/okf.rs, crates/ontomark-compile/src/build/page_api.rs, crates/ontomark-compile/src/build/redact.rs, crates/ontomark-compile/src/build/mod.rs, crates/ontomark-compile/src/ir/model.rs, crates/ontomark-compile/src/migrate, crates/ontomark-write, crates/ontomark-cli/src/main.rs, crates/ontomark-cli/src/memory_cmd.rs, crates/ontomark-cli/tests/vocab_v3.rs, crates/ontomark-cli/tests/vocab-v3-vault, crates/ontomark-cli/tests/conformance.rs, crates/ontomark-wasm/Cargo.toml, conformance/fixtures/estate-small.golden, conformance/temporal/vectors-v3.json, conformance/temporal/fixture-v3.ttl, conformance/temporal/README.md, crates/ontomark-reason/tests/temporal_contract.rs, NOTICE]
 owner: jjohare
 review_trigger: the owner tags 0.10.0 or a consumer pins it; the Obsidian plugin is wired to ontomark-write; a vault other than visionGraph adopts vocabulary 3; VisionClaw vendors vectors-v3.json; memory-ontology changes a term or IRI used here after v0.4.0
@@ -760,3 +760,7 @@ The review found that 0.17.0 had lost a protection: the note of 21 December with
 ## Re-verification — 2026-12-22 (after the second note)
 
 Re-verified. The governed paths changed for the second note of 22 December 2026 above, and its tests pass. Of ten faults put into the check on purpose, the tests caught nine; the tenth (a wider exemption for identifiers) now has a test and is caught.
+
+## Re-verification — 2026-12-22 (addresses that are not ASCII)
+
+Re-verified. One governed change: with `publication.site_origins` set, a link address with a non-ASCII character among its first bytes stopped the build with a panic. It is now read like any other. The decision is unchanged.
