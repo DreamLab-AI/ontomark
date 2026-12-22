@@ -125,6 +125,11 @@ const CAVEAT: &str = "A passed gate proves graph consistency only, NOT enrichmen
 ///
 /// The cheap structural check short-circuits the expensive ones: there is no
 /// point reasoning over a corpus that is already known broken.
+///
+/// It does not look for private names, which takes the whole corpus: use
+/// [`run_for`] with the result of
+/// [`check_corpus`](crate::check::private_names::check_corpus). The build runs that
+/// check itself.
 #[must_use]
 pub fn run(
     report: &validate::Report,
