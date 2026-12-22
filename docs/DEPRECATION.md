@@ -35,7 +35,7 @@ Method: six read-only Haiku `Explore` census passes (VisionClaw vault crates; th
 Agentbox and VisionFlow; VisionClaw docs), then a specialist pass. LOC is `wc -l`. Test counts are `grep -c '#\[test\]'` / `it(` /
 `def test_` per file: these are attribute counts, not executed results. No test was run for this census. I re-checked 48 of the cited
 `path:line` anchors against the files: all 48 resolve to the named symbol (command and output in §11). Paths are relative to
-`/home/devuser/workspace`.
+the estate root.
 
 ### Licence boundary (resolved)
 
