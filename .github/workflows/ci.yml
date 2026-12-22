@@ -121,3 +121,7 @@ jobs:
           tar -xf gitleaks_8.30.1_linux_x64.tar.gz
           cd "$GITHUB_WORKSPACE"
           "$RUNNER_TEMP/gitleaks/gitleaks" git --redact=100 --log-opts=--all .
+      - name: No golden capture names a page of a real corpus
+        run: |
+          bash scripts/tests/golden-names.test.sh
+          bash scripts/golden-names.sh

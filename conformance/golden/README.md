@@ -6,7 +6,7 @@ Reference outputs of VisionClaw's `vault build` at tag `ontomark-census-baseline
 
 | Directory | Source | Stored |
 |---|---|---|
-| `corpus-visiongraph/` | visionGraph `5ba194ae3`, `--vault all`, ontomark 0.8.0 | `MANIFEST`, `out.sha256`, `publish.sha256`, `build-stats.json`. Hashes only; no corpus bytes. Bulk directories (`api/pages`, `api/markdown`, `okf/concepts`, staging `pages`/`working`) are one aggregate line: sha256 of the sorted `sha256  bytes  path` listing, and the file count. |
+| `corpus-visiongraph/` | visionGraph `5ba194ae3`, `--vault all`, ontomark 0.8.0 | `MANIFEST`, `out.sha256`, `publish.sha256`, `build-stats.json`. Hashes and counts only; no corpus bytes and no page names (`scripts/golden-names.sh` checks this in CI). Bulk directories (`api/pages`, `api/markdown`, `okf/concepts`, staging `pages`/`working`) are one aggregate line: sha256 of the sorted `sha256  bytes  path` listing, and the file count. |
 | `../fixtures/estate-small.golden/` | `../fixtures/estate-small` (50 public pages from VisionClaw's golden fixture, plus synthetic pages) | Hashes and the complete `expected/` outputs |
 
 Both goldens are captured on the flat root layout; `corpus-visiongraph/` was

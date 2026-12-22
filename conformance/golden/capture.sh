@@ -31,7 +31,9 @@ args=(--repo "$SNAP" --json build --vault "$KIND" --out "$BUILD/out" --publish-o
 # EXTRA_BUILD_ARGS: extra build flags, word-split. Set only by parity.sh for the
 # ontomark side (`--no-redact-private-links`); the legacy capture never sets it.
 if [ -n "${EXTRA_BUILD_ARGS:-}" ]; then read -r -a extra_args <<< "$EXTRA_BUILD_ARGS"; args+=("${extra_args[@]}"); fi
-"$VAULT" "${args[@]}" > "$OUT/build-stats.json"
+# The report lists every page as an artefact path. That list is dropped: a page
+# that is public today can be made private later, and a golden outlives it.
+"$VAULT" "${args[@]}" | jq 'del(.generation.artifacts)' > "$OUT/build-stats.json"
 gen=$BUILD/out/.generation.json
 {
   echo "vault_binary_sha256=$(sha256sum "$VAULT" | cut -d' ' -f1)"

@@ -25,10 +25,10 @@ This inventory records the original EXP-10 census and acceptance criteria. Its t
 | knowledgeGraph | `knowledgeGraph/` | `4ed9ac159daf402b4fb252ce559dbeb894a8d91e` | 0 | **in scope (queen, 2026-10-11)**: the published corpus and deploy target. Its explorer copy (fourth NGG1 codec, `FORMAT-NGG1.md`, vowl-wasm 0.1.1 tarball pin) is retired by fixing the source in visionGraph (D3) |
 | WasmVOWL (standalone) | `WasmVOWL/` | last commit 2026-09-07 | — | **not in the WP-D brief**; vowl-wasm 0.1.1 tarball pin at `modern/package.json:19`, no NGG1 code (decision D3) |
 
-An estate-wide sweep of `/home/devuser/workspace/*` (excluding `node_modules`, `target`, `archive`, `dist`) for vowl-wasm manifest
+An estate-wide sweep of the estate checkouts (excluding `node_modules`, `target`, `archive`, `dist`) for vowl-wasm manifest
 dependencies, NGG1 magic (`NGG1_MAGIC`, `0x3147474E`, `b"NGG1"`), `vault-core`/`crates/vault` path dependencies and `VisionClaw/<sha>` pins
 found nothing beyond the repos above. The other hits are VisionClaw worktrees and clones (`wt/*`, `project2..5`, `.ab-notes`), the cargo
-registry cache, and `project4` (the archived `jjohare/logseq` tree with the old `rust-wasm` copy of vowl-wasm). `dreamlab-ai-website` has no
+registry cache, and `project4` (the archived Logseq application tree with the old `rust-wasm` copy of vowl-wasm). `dreamlab-ai-website` has no
 vowl-wasm or NGG1 dependency; its only match was an npm integrity hash.
 
 Method: six read-only Haiku `Explore` census passes (VisionClaw vault crates; the rest of VisionClaw; visionGraph; vowl-wasm and Loom;
@@ -428,7 +428,7 @@ These topics describe the shape being replaced and must be re-read, redrawn and 
 
 ## 11. Evidence
 
-Citation spot check, run 2026-10-11 from `/home/devuser/workspace` (shell function `chk file line pattern` prints OK when line `n` of
+Citation spot check, run 2026-10-11 from the estate root (shell function `chk file line pattern` prints OK when line `n` of
 `file` contains `pattern`). Output: 48 OK, 0 BAD. Anchors checked: `vault/src/{model.rs:36,build/ngg1.rs:150,whelk.rs:505,closure.rs:87,
 build/attribution.rs:24,build/turtle.rs:209,validate.rs:345,conflicts.rs:312,gate.rs:122}`; `vault-core/src/{page.rs:557,slug.rs:29,domains.rs:4}`;
 `visionclaw-domain/src/vault/mod.rs:278,308`; `custom_reasoner.rs:60`; `ontology_reasoner.rs:72`; `whelk_inference_engine.rs:319`;
@@ -476,7 +476,7 @@ Owner decisions recorded in [ADR-OM-005](adr/ADR-OM-005-estate-alignment-one-pro
 
 ## 14. Obsidian-native completion: 2026-10-31
 
-Owner order (31 October): remove every live Logseq path across the estate (ontomark, ontomark-obsidian, visionGraph, knowledgeGraph, VisionClaw `project/`, Loom, Agentbox) and make `ontomark` the one ontology CLI. Census by four read-only passes the same day; `ontomark repair bodies --check --vault all` on visionGraph `e3cebfcce`: 11,631 pages, 4 failing (`knowledge/AI User`, `knowledge/Player Two Platform Implementation`, `working/2026-10-29`, `working/2026-10-30`).
+Owner order (31 October): remove every live Logseq path across the estate (ontomark, ontomark-obsidian, visionGraph, knowledgeGraph, VisionClaw `project/`, Loom, Agentbox) and make `ontomark` the one ontology CLI. Census by four read-only passes the same day; `ontomark repair bodies --check --vault all` on visionGraph `e3cebfcce`: 11,631 pages, 4 failing (two knowledge pages, two journals).
 
 **Owner decisions**
 
@@ -485,7 +485,7 @@ Owner order (31 October): remove every live Logseq path across the estate (ontom
 | Vault content about Logseq (108 dated journals, ~130 subject pages) | Leave in place; rewrite only the style-guide pages that instruct Logseq syntax |
 | Superseded ADRs | Keep in place, status marked superseded |
 | Other dated records (migration logs, research write-ups, `legacy/`, explorer reports) | Move to each repo's `archive/` |
-| `jjohare/logseq` | Archive on GitHub once nothing pins it (census: nothing does; its two gh-pages workflows still target knowledgeGraph) |
+| The Logseq application fork | Archive on GitHub once nothing pins it (census: nothing does; its two gh-pages workflows still target knowledgeGraph) |
 | One CLI | `ontomark` for every verb it carries; `vault` shrinks to the AGPL governance transport (`propose`, `panel publish`), per ADR-OM-005 decisions 5–6 |
 | VisionClaw `graphs.logseq` localStorage shim | Remove behind a persisted-version bump |
 | `logseqXR` Cloudflare tunnel | Deferred (infrastructure rename) |
@@ -493,12 +493,12 @@ Owner order (31 October): remove every live Logseq path across the estate (ontom
 
 **Order of work**
 
-1. **Gate first.** `repair bodies --check` passes `knowledge/Bias.md:148` (`{:width 600}`), so a clean result is not yet proof. Widen the residue gate in ontomark; extend Agentbox `check-no-logseq-paths.sh` beyond `workspace/logseq`.
-2. **Corpus.** Fix the producer, `working/templates/Journal.md` (rewritten 28 October; its Templater `<%* … -%>` block is left unrendered and abuts the starter bullet). Repair the flagged pages; make the `publish.yml` bodies step fatal; byte-diff `ontomark build` before and after.
+1. **Gate first.** `repair bodies --check` passes a knowledge page that still holds `{:width 600}`, so a clean result is not yet proof. Widen the residue gate in ontomark; extend Agentbox `check-no-logseq-paths.sh` beyond `workspace/logseq`.
+2. **Corpus.** Fix the producer, the journal template (rewritten 28 October; its Templater `<%* … -%>` block is left unrendered and abuts the starter bullet). Repair the flagged pages; make the `publish.yml` bodies step fatal; byte-diff `ontomark build` before and after.
 3. **Guards stay** as permanent regression gates (pasted Logseq content will recur). `LOGSEQ_PROPERTY` is a published SHACL code and keeps its name; `m0001` stays the registered migration.
 4. **Live code.** Drop the `(?:-\s+)?` heading-bullet branch in `build/indexes.rs` (ontomark and `crates/vault`); VisionClaw client shim, fixtures and `pages/` literals; knowledgeGraph explorer Logseq preprocessors and stale served text; Agentbox legacy path tiers.
 5. **One CLI.** Retarget Agentbox skills, `agents/ontology-curator.md`, `AGENTS.md`, management-API argv and the `[vault].cli` bake to `ontomark` where covered; remove the duplicated verbs from `crates/vault` under §9's parity gates.
 6. **Separate change:** podcast-ingest's `ingest-status::` line-1 marker is the idempotency ledger over `visionGraph/transcripts`; it moves to frontmatter with its own dry-run migration.
-7. **Archive** dated records per repo, then `jjohare/logseq` on GitHub. The local checkout (4.1 GB, one stash) is kept.
+7. **Archive** dated records per repo, then the Logseq application fork on GitHub. The local checkout (4.1 GB, one stash) is kept.
 
 Persisted identifiers are not renamed: Loom `process:vault` and `vault-portable-records`. Baked `/opt/agentbox/skills` and the Nix `ontomark` pin change only with a host-launched image rebuild.
