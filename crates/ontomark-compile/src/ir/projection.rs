@@ -42,9 +42,20 @@ pub enum PublicationBlocked {
     /// The census found inputs it cannot classify.
     #[error("public build refused input census: {0}")]
     Census(String),
-    /// One identity is claimed by both a public and a private page.
-    #[error("public/private identity collision on {0}; resolve in the authoring source")]
+    /// One identity is claimed by both a public and a private page. The
+    /// message withholds it: it is a private page's name.
+    #[error(
+        "public/private identity collision: a public page and a private page share an id, slug or \
+         IRI (withheld here; shown at a local terminal); resolve in the authoring source"
+    )]
     Collision(String),
+    /// Two public pages claim one published slug.
+    #[error("slug `{0}` is claimed by two public working pages")]
+    SharedSlug(String),
+    /// The mask over private names could not be built, so nothing may be
+    /// published.
+    #[error("the mask over private names could not be built: {0}")]
+    Mask(String),
 }
 
 /// The `census.json` document.
@@ -197,6 +208,7 @@ pub fn inspect_walk_under(
         bump(match skip.reason {
             SkipReason::HiddenDirectory | SkipReason::ExcludedDirectory => "excluded_directory",
             SkipReason::NotARegularFile => "excluded_not_regular_file",
+            SkipReason::SuffixCase => "excluded_suffix_case",
         });
     }
     for path in &walk.files {
@@ -283,7 +295,8 @@ pub fn inspect_walk_under(
         rejected: 0,
         excluded: get("excluded_directory")
             + get("excluded_no_frontmatter")
-            + get("excluded_not_regular_file"),
+            + get("excluded_not_regular_file")
+            + get("excluded_suffix_case"),
         parsed: get("included_public") + get("included_private"),
         balanced: input_files == accounted,
         counts,
@@ -534,6 +547,185 @@ impl Identities {
     }
 }
 
+/// The second layer over private names in machine outputs: every private marker
+/// that release 0.16.0 masked is masked again, in the same fields, with the
+/// same text, so no release publishes a name that one before it hid
+/// (ADR-OM-014).
+///
+/// The first layer is the check of `gate` and `build`
+/// (`check::private_names`), which refuses a name before it gets here. The mask
+/// covers what that check only warns of (short names, vocabulary words). A
+/// name the corpus's owner allows is not masked. The staged Markdown is not
+/// masked, and never was.
+#[derive(Debug)]
+struct Mask {
+    automaton: Option<aho_corasick::AhoCorasick>,
+    markers: HashSet<String>,
+}
+
+/// What stands in for a masked name.
+const MASKED: &str = "[private]";
+
+impl Mask {
+    fn new(markers: HashSet<String>) -> Result<Self, PublicationBlocked> {
+        let mut sorted: Vec<&String> = markers.iter().filter(|m| !m.is_empty()).collect();
+        sorted.sort();
+        let automaton = if sorted.is_empty() {
+            None
+        } else {
+            // Fail closed: without the automaton nothing is published.
+            Some(
+                aho_corasick::AhoCorasick::new(sorted)
+                    .map_err(|e| PublicationBlocked::Mask(e.to_string()))?,
+            )
+        };
+        Ok(Self { automaton, markers })
+    }
+
+    /// `text` with every marker that stands alone replaced; a marker next to a
+    /// letter, a digit, `_` or `-` is part of another word.
+    fn text(&self, text: &str) -> String {
+        let Some(automaton) = &self.automaton else {
+            return text.to_owned();
+        };
+        let part = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '-');
+        let mut found: Vec<(usize, usize)> = automaton
+            .find_overlapping_iter(text)
+            .map(|m| (m.start(), m.end()))
+            .filter(|(from, to)| {
+                !part(text[..*from].chars().next_back()) && !part(text[*to..].chars().next())
+            })
+            .collect();
+        // Leftmost, then longest.
+        found.sort_by_key(|(from, to)| (*from, std::cmp::Reverse(*to)));
+        let mut out = String::with_capacity(text.len());
+        let mut at = 0;
+        for (from, to) in found {
+            if from >= at {
+                out.push_str(&text[at..from]);
+                out.push_str(MASKED);
+                at = to;
+            }
+        }
+        out.push_str(&text[at..]);
+        out
+    }
+
+    fn opt(&self, text: Option<&String>) -> Option<String> {
+        text.map(|t| self.text(t))
+    }
+
+    fn reference(&self, r: &Ref) -> Ref {
+        Ref {
+            iri: self.text(&r.iri),
+            label: self.text(&r.label),
+        }
+    }
+
+    fn references(&self, refs: &[Ref]) -> Vec<Ref> {
+        refs.iter().map(|r| self.reference(r)).collect()
+    }
+
+    fn json(&self, value: &serde_json::Value) -> serde_json::Value {
+        use serde_json::Value;
+        match value {
+            Value::String(s) => Value::String(self.text(s)),
+            Value::Array(items) => items.iter().map(|v| self.json(v)).collect(),
+            Value::Object(map) => map
+                .iter()
+                .map(|(k, v)| (self.text(k), self.json(v)))
+                .collect::<serde_json::Map<_, _>>()
+                .into(),
+            _ => value.clone(),
+        }
+    }
+
+    /// An alias of a public page: a private name inside a longer alias is
+    /// masked; an alias that is that name whole is the public page's own.
+    fn alias(&self, alias: &str) -> String {
+        if self.markers.contains(alias) {
+            alias.to_owned()
+        } else {
+            self.text(alias)
+        }
+    }
+
+    fn record(&self, r: ClassRecord) -> ClassRecord {
+        ClassRecord {
+            slug: self.text(&r.slug),
+            title: self.text(&r.title),
+            page_iri: self.text(&r.page_iri),
+            iri: self.text(&r.iri),
+            label: self.text(&r.label),
+            domain: self.text(&r.domain),
+            definition: self.text(&r.definition),
+            maturity: self.text(&r.maturity),
+            legacy_term_id: self.text(&r.legacy_term_id),
+            attestations: r
+                .attestations
+                .iter()
+                .map(|(key, value)| (key.clone(), self.json(value)))
+                .collect(),
+            v3: r.v3.as_deref().map(|facts| Box::new(self.v3(facts))),
+            sub_class_of: self.references(&r.sub_class_of),
+            instance_of: self.references(&r.instance_of),
+            relations: r
+                .relations
+                .iter()
+                .map(|(key, refs)| (*key, self.references(refs)))
+                .collect(),
+            links: self.references(&r.links),
+            aliases: r.aliases.iter().map(|a| self.alias(a)).collect(),
+            body: self.text(&r.body),
+            defines_as: r
+                .defines_as
+                .iter()
+                .map(|c| match c {
+                    Conjunct::Named(r) => Conjunct::Named(self.reference(r)),
+                    Conjunct::Some { relation, filler } => Conjunct::Some {
+                        relation: relation.clone(),
+                        filler: self.reference(filler),
+                    },
+                })
+                .collect(),
+            ..r
+        }
+    }
+
+    /// The free text of the version 3 facts, which 0.16.0 did not mask.
+    fn v3(&self, facts: &V3Facts) -> V3Facts {
+        V3Facts {
+            via: self.opt(facts.via.as_ref()),
+            supersedes: facts
+                .supersedes
+                .iter()
+                .map(|s| SupersessionFact {
+                    reason: self.text(&s.reason),
+                    ..s.clone()
+                })
+                .collect(),
+            statements: facts
+                .statements
+                .iter()
+                .map(|s| StatementFact {
+                    value: self.text(&s.value),
+                    reason: self.opt(s.reason.as_ref()),
+                    ..s.clone()
+                })
+                .collect(),
+            sources: facts
+                .sources
+                .iter()
+                .map(|s| SourceFact {
+                    locator: self.opt(s.locator.as_ref()),
+                    ..s.clone()
+                })
+                .collect(),
+            ..facts.clone()
+        }
+    }
+}
+
 /// Add the published web form of every identity, so a private URN cannot
 /// reappear as a resolvable web IRI.
 fn with_web_forms(profile: &Profile, identities: &mut HashSet<String>) {
@@ -545,7 +737,7 @@ fn with_web_forms(profile: &Profile, identities: &mut HashSet<String>) {
 }
 
 /// Project `corpus` onto the public set, dropping every reference to a private
-/// identity. Free text is not rewritten.
+/// identity and masking the private names 0.16.0 masked ([`Mask`]).
 ///
 /// `extra_private` carries identities from pages the walk excluded entirely.
 ///
@@ -558,12 +750,23 @@ pub fn project(
     corpus: &Corpus,
     extra_private: &HashSet<String>,
 ) -> Result<Corpus, PublicationBlocked> {
+    project_allowing(profile, corpus, extra_private, &HashSet::new())
+}
+
+/// [`project`], leaving the names in `allowed` unmasked.
+fn project_allowing(
+    profile: &Profile,
+    corpus: &Corpus,
+    extra_private: &HashSet<String>,
+    allowed: &HashSet<String>,
+) -> Result<Corpus, PublicationBlocked> {
     let split = Split::checked(&corpus.records, extra_private)?;
     let identities = split.identities(profile);
+    let mask = split.mask(profile, allowed)?;
     let records: Vec<ClassRecord> = split
         .public
         .iter()
-        .map(|r| identities.clean_record(r))
+        .map(|r| mask.record(identities.clean_record(r)))
         .collect();
     Ok(corpus_of(records))
 }
@@ -587,6 +790,7 @@ fn corpus_of(records: Vec<ClassRecord>) -> Corpus {
 /// has passed.
 struct Split<'a> {
     public: Vec<&'a ClassRecord>,
+    private: Vec<&'a ClassRecord>,
     private_ids: HashSet<String>,
 }
 
@@ -610,6 +814,7 @@ impl<'a> Split<'a> {
         }
         Ok(Self {
             public,
+            private,
             private_ids,
         })
     }
@@ -624,6 +829,28 @@ impl<'a> Split<'a> {
         with_web_forms(profile, &mut public);
         private.retain(|id| !public.contains(id));
         Identities { private, public }
+    }
+
+    /// The mask for this division: every private identity with its web form,
+    /// and every private title and label, less the titles and labels of public
+    /// pages (0.16.0's markers) and the names the corpus allows.
+    fn mask(
+        &self,
+        profile: &Profile,
+        allowed: &HashSet<String>,
+    ) -> Result<Mask, PublicationBlocked> {
+        let names = |records: &[&ClassRecord]| -> HashSet<String> {
+            records
+                .iter()
+                .flat_map(|r| [r.title.clone(), r.label.clone()])
+                .collect()
+        };
+        let public_names = names(&self.public);
+        let mut markers = self.private_ids.clone();
+        with_web_forms(profile, &mut markers);
+        markers.extend(names(&self.private));
+        markers.retain(|m| !m.is_empty() && !public_names.contains(m) && !allowed.contains(m));
+        Mask::new(markers)
     }
 }
 
@@ -677,7 +904,7 @@ pub fn project_vault_with_links_attributed(
     // `links` that cleaned it: a source naming a non-public page never reaches
     // a record (version 3 only; a no-op under version 2).
     corpus.attach_sources(vault, links);
-    project(profile, &corpus, extra_private)
+    project_allowing(profile, &corpus, extra_private, links.allowed())
 }
 
 /// `vault` as the public surfaces may see it: held pages forced private, and
@@ -954,6 +1181,7 @@ pub fn project_machine_attributed(
     );
     let split = Split::checked(&union, &union_extra)?;
     let union_identities = split.identities(profile);
+    let union_mask = split.mask(profile, links.allowed())?;
 
     // Two plain records may not share one publish slug: `Staged` compares
     // paths as strings and `promote` would write both to one file.
@@ -965,9 +1193,7 @@ pub fn project_machine_attributed(
             }
             let slug = working_slug(&record.page_id);
             if !seen.insert(slug.clone()) {
-                return Err(PublicationBlocked::Collision(format!(
-                    "working slug `{slug}` is claimed by two public working pages"
-                )));
+                return Err(PublicationBlocked::SharedSlug(slug));
             }
         }
     }
@@ -977,7 +1203,7 @@ pub fn project_machine_attributed(
         if !record.public || yielded_ids.contains(&record.page_id) {
             continue;
         }
-        let mut record = union_identities.clean_record(record);
+        let mut record = union_mask.record(union_identities.clean_record(record));
         // D2: the machine-scope page IRI is the page namespace plus the
         // working slug, so it carries no spaces and matches the record's slug.
         record.slug = working_slug(&record.page_id);
@@ -1109,20 +1335,34 @@ mod tests {
         assert_eq!(p.records[1].defines_as, clean.defines_as);
     }
 
-    /// Free text is never rewritten: a private page's name in a public
-    /// record's prose, title or label is the author's text and stays as
-    /// written (ADR-OM-014, 21 December 2026). Only references are removed.
+    /// What 0.16.0 masked is masked, in the fields it masked; an alias that is
+    /// the public page's own stays, and so does an allowed name.
     #[test]
-    fn a_private_name_in_prose_is_left_as_written() {
+    fn a_private_title_label_or_identity_in_a_record_is_masked() {
         let mut pub_rec = record("Pub Secret Project notes", true);
-        pub_rec.body = "Refer to Secret Project for detail; SecretProjectX is unrelated.".into();
-        pub_rec.aliases = vec!["Secret Project".into()];
-        let c = corpus_of(vec![pub_rec.clone(), record("Secret Project", false)]);
-        let p = project(&crate::profile::test_estate(), &c, &HashSet::new()).unwrap();
-        assert_eq!(p.records[0].body, pub_rec.body);
-        assert_eq!(p.records[0].title, "Pub Secret Project notes");
-        assert_eq!(p.records[0].label, "Pub Secret Project notes");
-        assert_eq!(p.records[0].aliases, ["Secret Project"]);
+        pub_rec.body =
+            "Refer to Secret Project, secret-project; SecretProjectX, Secret Project-x are not it."
+                .into();
+        pub_rec.aliases = vec!["Secret Project".into(), "On Secret Project".into()];
+        let mut private = record("Secret Project", false);
+        private.label = "Quiet Lantern".into();
+        pub_rec.definition = "A Quiet Lantern.".into();
+        let c = corpus_of(vec![pub_rec.clone(), private]);
+        let profile = crate::profile::test_estate();
+        let r = &project(&profile, &c, &HashSet::new()).unwrap().records[0];
+        assert_eq!(
+            r.body,
+            "Refer to [private], [private]; SecretProjectX, Secret Project-x are not it."
+        );
+        assert_eq!(r.title, "Pub [private] notes");
+        assert_eq!(r.definition, "A [private].");
+        assert_eq!(r.aliases, ["Secret Project", "On [private]"]);
+        let allowed = HashSet::from(["Secret Project".to_owned()]);
+        let r = &project_allowing(&profile, &c, &HashSet::new(), &allowed)
+            .unwrap()
+            .records[0];
+        assert_eq!(r.title, pub_rec.title);
+        assert_eq!(r.definition, "A [private].");
     }
 
     #[test]
@@ -1204,7 +1444,7 @@ mod tests {
     }
 
     #[test]
-    fn machine_projection_keeps_plain_prose_and_drops_links_to_private_pages() {
+    fn machine_projection_masks_private_names_and_drops_links_to_private_pages() {
         use crate::input::page::{Page, Vault, VaultKind};
         let vault = |kind: VaultKind, pages: &[(&str, &str)]| Vault {
             root: std::path::PathBuf::new(),
@@ -1245,7 +1485,7 @@ mod tests {
         let record = &projected.plain[0];
         assert_eq!(
             record.body.trim(),
-            "Refer to Secret Project for detail; see (private link)."
+            "Refer to [private] for detail; see (private link)."
         );
         assert_eq!(record.page_id, "working/Open");
         assert_eq!(record.slug, "working/open");

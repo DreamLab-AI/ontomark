@@ -5247,13 +5247,13 @@
         "path": "Fixture Public Child",
         "severity": "info",
         "code": "MULTI_PARENT",
-        "message": "bridging class, 2 parents: Fixture Private Ancestor, 3D Asset"
+        "message": "the text names a private page and is withheld: run `ontomark validate --show-private-names` locally for it"
       },
       {
         "path": "Fixture Public Child",
         "severity": "warning",
         "code": "PUBLIC_LINKS_PRIVATE",
-        "message": "public page links to private `Fixture Private Ancestor` under `is-a`; the build will drop the edge"
+        "message": "the text names a private page and is withheld: run `ontomark validate --show-private-names` locally for it"
       },
       {
         "path": "Fixture Unattributed",

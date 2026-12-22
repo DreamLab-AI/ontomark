@@ -94,6 +94,10 @@ pub enum SkipReason {
     /// ([`EXCLUDED_DIRS`] or a profile's `layout.excluded`): Obsidian
     /// furniture such as `templates/`, not corpus.
     ExcludedDirectory,
+    /// A Markdown file whose suffix is not `.md` in lower case (`.MD`): the
+    /// walk loads `.md` only. A file system that ignores case, and a reader of
+    /// one, take it for a page, so it is reported.
+    SuffixCase,
 }
 
 impl std::fmt::Display for SkipReason {
@@ -102,6 +106,7 @@ impl std::fmt::Display for SkipReason {
             Self::HiddenDirectory => f.write_str("hidden directory"),
             Self::NotARegularFile => f.write_str("not a regular file (symlink or device)"),
             Self::ExcludedDirectory => f.write_str("excluded directory"),
+            Self::SuffixCase => f.write_str("suffix is not `.md` in lower case"),
         }
     }
 }
@@ -259,11 +264,18 @@ impl Page {
             })?;
             return Self::parse(path, rel_path, id, text);
         }
+        Ok(Self::parse_lenient(path, rel_path, id, bytes))
+    }
+
+    /// A page that is never published, read as far as it can be: one whose
+    /// frontmatter does not parse keeps the names that can still be read.
+    fn parse_lenient(path: &Path, rel_path: PathBuf, id: String, bytes: &[u8]) -> Self {
+        let text = std::str::from_utf8(bytes);
         let lossy = String::from_utf8_lossy(bytes);
         let parsed = Self::parse(path, &rel_path, id.as_str(), &lossy);
-        if let (Ok(_), Ok(page)) = (text, &parsed) {
+        if let (Ok(_), Ok(page)) = (text, parsed) {
             if !page.unterminated_frontmatter {
-                return parsed;
+                return page;
             }
         }
         let split = frontmatter::split(&lossy);
@@ -272,7 +284,7 @@ impl Page {
         } else {
             ""
         });
-        Ok(Self {
+        Self {
             id,
             path: path.to_path_buf(),
             rel_path,
@@ -283,7 +295,7 @@ impl Page {
             unreadable_frontmatter: true,
             source: lossy.into_owned(),
             source_sha256: hex::encode(<sha2::Sha256 as sha2::Digest>::digest(bytes)),
-        })
+        }
     }
 
     /// The page's title: the `title` property, else the file stem.
@@ -633,6 +645,34 @@ impl Vault {
         })
     }
 
+    /// The Markdown files the walk found and did not load, read as pages that
+    /// are never published: those in an excluded folder (`templates/`,
+    /// `bases/`, `assets/`, a profile's own), those ending `.MD`, and links
+    /// (name only, never followed). They are no part of the corpus, but their
+    /// names are private, so whatever looks for private names must know them.
+    /// Dot-folders are left out: `.trash/` and `.deleted/` hold tombstones.
+    #[must_use]
+    pub fn unloaded_pages(&self) -> Vec<Page> {
+        self.skipped
+            .iter()
+            .filter(|s| s.reason != SkipReason::HiddenDirectory)
+            .map(|s| {
+                let path = self.root.join(&s.path);
+                let bytes = if s.reason == SkipReason::NotARegularFile {
+                    Vec::new()
+                } else {
+                    std::fs::read(&path).unwrap_or_default()
+                };
+                let id = s
+                    .path
+                    .with_extension("")
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                Page::parse_lenient(&path, s.path.clone(), id, &bytes)
+            })
+            .collect()
+    }
+
     /// Look a page up by id.
     #[must_use]
     pub fn get(&self, id: &str) -> Option<&Page> {
@@ -680,7 +720,8 @@ pub fn walk_pages(dir: impl AsRef<Path>, excluded: &[&str]) -> Result<PageWalk> 
             VaultError::io(path, e.into())
         })?;
         let path = entry.path();
-        if path.extension().and_then(|e| e.to_str()) != Some("md") {
+        let suffix = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+        if !suffix.eq_ignore_ascii_case("md") {
             continue;
         }
         let Ok(rel) = path.strip_prefix(dir) else {
@@ -711,6 +752,13 @@ pub fn walk_pages(dir: impl AsRef<Path>, excluded: &[&str]) -> Result<PageWalk> 
             skipped.push(Skip {
                 path: rel.to_path_buf(),
                 reason: SkipReason::ExcludedDirectory,
+            });
+            continue;
+        }
+        if suffix != "md" {
+            skipped.push(Skip {
+                path: rel.to_path_buf(),
+                reason: SkipReason::SuffixCase,
             });
             continue;
         }

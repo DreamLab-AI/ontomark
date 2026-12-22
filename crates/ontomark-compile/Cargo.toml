@@ -72,6 +72,9 @@ aho-corasick = "1"
 # Cf, the bidirectional controls among them), as readers that normalise names
 # read them. The version `ontomark-ingest` already locks.
 unicode-general-category = "1.1"
+# Private names are compared in normalisation form NFKC. The version
+# `ontomark-ingest` already locks.
+unicode-normalization = { version = "0.1", default-features = false }
 
 [dev-dependencies]
 # Independent pre-migration backend oracle for shared-classifier parity tests.

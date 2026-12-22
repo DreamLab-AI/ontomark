@@ -7,7 +7,20 @@ use std::process::{Command, Output};
 
 const ALLOWED: &str = "ontology/allowed-private-names.yaml";
 /// The environment variables CI services set.
-const CI_VARIABLES: [&str; 3] = ["CI", "GITHUB_ACTIONS", "BUILD_NUMBER"];
+const CI_VARIABLES: [&str; 12] = [
+    "ONTOMARK_CI",
+    "CI",
+    "CONTINUOUS_INTEGRATION",
+    "BUILD_NUMBER",
+    "GITHUB_ACTIONS",
+    "GITLAB_CI",
+    "BUILDKITE",
+    "CIRCLECI",
+    "JENKINS_URL",
+    "TEAMCITY_VERSION",
+    "TF_BUILD",
+    "WOODPECKER",
+];
 
 fn write(path: &Path, text: &str) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -88,7 +101,7 @@ fn on_a_terminal(repo: &Path, args: &[&str], ci: Option<&str>) -> (i32, String) 
 fn allow(repo: &Path, entries: &str) {
     write(
         &repo.join(ALLOWED),
-        &format!("version: 1\nallowed:\n{entries}"),
+        &format!("version: 1\nkey: 0123456789abcdef0123456789abcdef\nallowed:\n{entries}"),
     );
 }
 
@@ -155,13 +168,13 @@ fn an_allowed_name_passes_and_only_that_exact_name() {
     let repo = repo("The Quiet Lantern and Dim Harbour.");
     allow(
         repo.path(),
-        "  - { name: Quiet Lantern, reason: a public product, date: 2026-12-22 }\n",
+        "  - { name: Quiet Lantern, page: 'urn:ngm:class:quiet-lantern', reason: a public product, date: 2026-12-22 }\n",
     );
     let (code, out) = run(repo.path(), &["gate"]);
     assert_eq!(code, 1, "the other name still blocks: {out}");
     allow(
         repo.path(),
-        "  - { name: Quiet Lantern, reason: a public product, date: 2026-12-22 }\n  - { name: Dim Harbour, reason: a place, date: 2026-12-22 }\n",
+        "  - { name: Quiet Lantern, page: 'urn:ngm:class:quiet-lantern', reason: a public product, date: 2026-12-22 }\n  - { name: Dim Harbour, page: working/Dim Harbour, reason: a place, date: 2026-12-22 }\n",
     );
     let (code, out) = run(repo.path(), &["gate"]);
     assert_eq!(code, 0, "{out}");
@@ -172,7 +185,7 @@ fn an_allowed_name_passes_and_only_that_exact_name() {
     );
     allow(
         repo.path(),
-        "  - { name: quiet lantern, reason: other case, date: 2026-12-22 }\n  - { name: Dim Harbour, reason: a place, date: 2026-12-22 }\n",
+        "  - { name: quiet lantern, page: 'urn:ngm:class:quiet-lantern', reason: other case, date: 2026-12-22 }\n  - { name: Dim Harbour, page: working/Dim Harbour, reason: a place, date: 2026-12-22 }\n",
     );
     let (code, out) = run(repo.path(), &["gate"]);
     assert_eq!(code, 1, "{out}");
@@ -185,14 +198,17 @@ fn an_allowed_name_passes_and_only_that_exact_name() {
 #[test]
 fn an_allow_list_that_cannot_be_trusted_stops_the_gate_without_quoting_it() {
     for bad in [
-        "  - { name: Quiet Lantern, date: 2026-12-22 }\n",
-        "  - { name: Quiet Lantern, reason: ' ', date: 2026-12-22 }\n",
-        "  - { name: Quiet Lantern, reason: ok }\n",
-        "  - { name: Quiet Lantern, reason: ok, date: soon }\n",
-        "  - { name: Quiet Lantern, reason: ok, date: 2026-13-41 }\n",
-        "  - { name: ' ', reason: ok, date: 2026-12-22 }\n",
-        "  - { name: Quiet Lantern, reason: ok, date: 2026-12-22, by: x }\n",
-        "  - { name: Quiet Lantern, reason: ok, date: 2026-12-22 }\n  - { name: Quiet Lantern, reason: ok, date: 2026-12-22 }\n",
+        "  - { name: Quiet Lantern, page: 'urn:ngm:class:quiet-lantern', date: 2026-12-22 }\n",
+        "  - { name: Quiet Lantern, page: 'urn:ngm:class:quiet-lantern', reason: ' ', date: 2026-12-22 }\n",
+        "  - { name: Quiet Lantern, page: 'urn:ngm:class:quiet-lantern', reason: ok }\n",
+        "  - { name: Quiet Lantern, reason: ok, date: 2026-12-22 }\n",
+        "  - { name: Quiet Lantern, page: 'urn:ngm:class:quiet-lantern', reason: null, date: 2026-12-22 }\n",
+        "  - { name: Quiet Lantern, page: 'urn:ngm:class:quiet-lantern', reason: , date: 2026-12-22 }\n",
+        "  - { name: Quiet Lantern, page: 'urn:ngm:class:quiet-lantern', reason: ok, date: soon }\n",
+        "  - { name: Quiet Lantern, page: 'urn:ngm:class:quiet-lantern', reason: ok, date: 2026-13-41 }\n",
+        "  - { name: ' ', page: x, reason: ok, date: 2026-12-22 }\n",
+        "  - { name: Quiet Lantern, page: 'urn:ngm:class:quiet-lantern', reason: ok, date: 2026-12-22, by: x }\n",
+        "  - { name: Quiet Lantern, page: 'urn:ngm:class:quiet-lantern', reason: ok, date: 2026-12-22 }\n  - { name: Quiet Lantern, page: 'urn:ngm:class:quiet-lantern', reason: ok, date: 2026-12-22 }\n",
         "  - [Quiet Lantern\n",
     ] {
         let repo = repo("x");
@@ -272,7 +288,7 @@ fn the_allow_list_is_never_published_or_printed() {
     let list = std::fs::read_to_string(repo.join(ALLOWED)).unwrap();
     let gate = ["gate", "--tier", "full", "--vault", "all", "--publication"];
     // With the first entry alone, the other names block the gate and the build.
-    let first = &list[..list.find("  - { name: Hidden").unwrap()];
+    let first = &list[..list.find("  - { name: AI").unwrap()];
     write(&repo.join(ALLOWED), first);
     let (code, blocked) = run(&repo, &gate);
     assert_eq!(code, 1, "one allowed name of several: {blocked}");
@@ -380,16 +396,30 @@ fn the_allow_list_is_never_published_or_printed() {
             "{name}"
         );
     }
-    // Without the list only a local preview builds, and it differs in its
-    // markers alone.
+    // Without the list only a local preview builds. It differs in its markers,
+    // and in machine files that mask the names.
     std::fs::remove_file(repo.join(ALLOWED)).unwrap();
     for (out, scope, with) in published {
         std::fs::remove_dir_all(dir.path().join(out)).unwrap();
         let (without, _) = build(out, scope, &[PREVIEW]);
-        assert_eq!(with.len(), without.len());
-        for ((path, a), (_, b)) in with.iter().zip(&without) {
-            let marker = path.ends_with(".generation.json");
-            assert_eq!(a == b, !marker, "{out}: {}", path.display());
+        for (path, a) in &with {
+            // A mirror file is named by the title, which is masked too.
+            let Some((_, b)) = without.iter().find(|(p, _)| p == path) else {
+                assert!(
+                    path.starts_with("api/markdown"),
+                    "{out}: {}",
+                    path.display()
+                );
+                continue;
+            };
+            let masked = String::from_utf8_lossy(b).contains("[private]");
+            let differs =
+                path.ends_with(".generation.json") || (masked && !path.starts_with("publish"));
+            // It gives the size of the graph file, whose labels are masked.
+            if path.ends_with("data/graph/stats.json") {
+                continue;
+            }
+            assert_eq!(a == b, !differs, "{out}: {}", path.display());
         }
     }
 }
@@ -403,12 +433,7 @@ fn a_build_refuses_an_unlisted_private_name_and_writes_nothing() {
     let repo = repo("The Quiet Lantern and Dim Harbour.");
     let out = repo.path().join("out");
     let base = ["build", "--out", out.to_str().unwrap()];
-    for extra in [
-        &[][..],
-        &["--vault", "all"],
-        &["--no-redact-private-links"],
-        &["--scope", "machine"],
-    ] {
+    for extra in [&[][..], &["--vault", "all"], &["--scope", "machine"]] {
         let (code, text) = run(repo.path(), &[&base, extra].concat());
         assert_eq!(code, 1, "{extra:?}: {text}");
         assert!(
@@ -422,7 +447,7 @@ fn a_build_refuses_an_unlisted_private_name_and_writes_nothing() {
     }
     allow(
         repo.path(),
-        "  - { name: Quiet Lantern, reason: a product, date: 2026-12-22 }\n  - { name: Dim Harbour, reason: a place, date: 2026-12-22 }\n",
+        "  - { name: Quiet Lantern, page: 'urn:ngm:class:quiet-lantern', reason: a product, date: 2026-12-22 }\n  - { name: Dim Harbour, page: working/Dim Harbour, reason: a place, date: 2026-12-22 }\n",
     );
     let (code, text) = run(repo.path(), &base);
     assert_eq!(code, 0, "{text}");
@@ -450,37 +475,497 @@ fn a_plain_vault_is_checked_too() {
     assert!(text.contains("PRIVATE_NAME_IN_PUBLIC_TEXT"), "{text}");
 }
 
-/// The preview flag builds, says so, and marks both markers; it is refused in
-/// CI, and with `--publish-out`, whose tree has no marker of its own.
-#[test]
-fn a_local_preview_is_marked_as_not_publishable() {
-    let repo = repo("The Quiet Lantern.");
-    let out = repo.path().join("out");
-    let args = ["build", PREVIEW, "--out", out.to_str().unwrap()];
-    let locally = |args: &[&str]| {
-        let mut c = command(repo.path(), args);
-        for v in CI_VARIABLES {
-            c.env_remove(v);
-        }
-        said(&c.output().unwrap())
-    };
-    let (code, text) = locally(&args);
-    assert_eq!(code, 0, "{text}");
-    assert!(text.contains("NOT PUBLISHABLE"), "{text}");
-    assert!(!text.contains("Quiet Lantern"), "{text}");
-    for marker in [".generation.json", "data/.generation.json"] {
-        let marker = std::fs::read_to_string(out.join(marker)).unwrap();
-        assert!(marker.contains("\"publishable\": false"), "{marker}");
-    }
-    std::fs::remove_dir_all(&out).unwrap();
-    let staged = repo.path().join("staged");
-    let (code, text) = locally(&[&args[..], &["--publish-out", staged.to_str().unwrap()]].concat());
-    assert_ne!(code, 0, "{text}");
+/// Run outside CI, whatever this test runs in.
+fn locally(repo: &Path, args: &[&str]) -> (i32, String) {
+    let mut c = command(repo, args);
     for v in CI_VARIABLES {
-        let mut c = command(repo.path(), &args);
-        let (code, text) = said(&c.env(v, "true").output().unwrap());
-        assert_ne!(code, 0, "{v}: {text}");
-        assert!(text.contains("PREVIEW_REFUSED"), "{v}: {text}");
+        c.env_remove(v);
     }
-    assert!(!out.exists() && !staged.exists());
+    said(&c.output().unwrap())
+}
+
+const NO_REDACTION: &str = "--no-redact-private-links";
+
+/// A build that must not be published, whichever of the three ways asks for
+/// it, says so in every marker, and is refused in CI and with `--publish-out`.
+#[test]
+fn a_build_that_must_not_be_published_is_marked_and_refused_where_it_could_be() {
+    let repo = repo("The Quiet Lantern, [[Quiet Lantern]].");
+    let profile = repo.path().join("profile.yaml");
+    write(
+        &profile,
+        &std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../profiles/estate/profile.yaml"),
+        )
+        .unwrap()
+        .replace("redact_private_links: true", "redact_private_links: false"),
+    );
+    let profile = profile.to_str().unwrap();
+    let out = repo.path().join("out");
+    let staged = repo.path().join("staged");
+    let base = ["build", "--out", out.to_str().unwrap()];
+    for how in [&[PREVIEW][..], &[NO_REDACTION], &["--profile", profile]] {
+        let args = [&base, how].concat();
+        let (code, text) = locally(repo.path(), &args);
+        assert_eq!(code, 0, "{how:?}: {text}");
+        assert!(text.contains("NOT PUBLISHABLE"), "{how:?}: {text}");
+        assert!(!text.contains("Quiet Lantern"), "{how:?}: {text}");
+        for marker in [
+            ".generation.json",
+            "data/.generation.json",
+            "publish/.generation.json",
+        ] {
+            let marker = std::fs::read_to_string(out.join(marker)).unwrap();
+            assert!(
+                marker.contains("\"publishable\": false"),
+                "{how:?}: {marker}"
+            );
+        }
+        std::fs::remove_dir_all(&out).unwrap();
+        let (code, text) = locally(
+            repo.path(),
+            &[&args[..], &["--publish-out", staged.to_str().unwrap()]].concat(),
+        );
+        assert_ne!(code, 0, "{how:?}: {text}");
+        assert!(text.contains("NOT_PUBLISHABLE"), "{how:?}: {text}");
+        for v in CI_VARIABLES {
+            let mut c = command(repo.path(), &args);
+            for other in CI_VARIABLES {
+                c.env_remove(other);
+            }
+            let (code, text) = said(&c.env(v, "true").output().unwrap());
+            assert_ne!(code, 0, "{how:?} {v}: {text}");
+            assert!(text.contains("NOT_PUBLISHABLE"), "{how:?} {v}: {text}");
+        }
+        assert!(!out.exists() && !staged.exists(), "{how:?}");
+    }
+    let (code, text) = run(repo.path(), &["gate", "--profile", profile]);
+    assert_eq!(code, 1, "{text}");
+    assert!(text.contains("REDACTION_OFF"), "{text}");
+}
+
+/// The staged pages carry their own marker, wherever they are written.
+#[test]
+fn the_staged_pages_have_a_marker_that_lists_them() {
+    let repo = repo("x");
+    let out = repo.path().join("out");
+    let staged = repo.path().join("staged");
+    let base = ["build", "--out", out.to_str().unwrap()];
+    for (extra, at) in [
+        (vec![], out.join("publish")),
+        (
+            vec!["--publish-out", staged.to_str().unwrap()],
+            staged.clone(),
+        ),
+    ] {
+        let (code, text) = run(repo.path(), &[&base[..], &extra].concat());
+        assert_eq!(code, 0, "{text}");
+        let marker: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(at.join(".generation.json")).unwrap())
+                .unwrap();
+        let mut listed: Vec<&str> = marker["artifacts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| a["name"].as_str().unwrap())
+            .collect();
+        listed.sort_unstable();
+        let mut there = Vec::new();
+        files(&at, &mut there);
+        let mut there: Vec<String> = there
+            .iter()
+            .map(|f| f.strip_prefix(&at).unwrap().display().to_string())
+            .filter(|f| f != ".generation.json")
+            .collect();
+        there.sort();
+        assert_eq!(listed, there);
+        assert!(marker.get("publishable").is_none() && marker.get("allow_list").is_none());
+        let root = std::fs::read_to_string(out.join(".generation.json")).unwrap();
+        assert!(root.contains("\"publish/.generation.json\""), "{root}");
+    }
+}
+
+/// A private page whose file name, title, label, slug, aliases and IRIs all
+/// differ, and two whose names are a short word and a vocabulary word.
+fn many_names(body: &str) -> tempfile::TempDir {
+    let repo = repo(body);
+    let at = |rel: &str| repo.path().join(rel);
+    let vocabulary = std::fs::read_to_string(at("ontology/vocabulary.yaml")).unwrap();
+    write(
+        &at("ontology/vocabulary.yaml"),
+        &format!("{vocabulary}scalars:\n  status: {{ type: text, enum: [draft, stable] }}\n  label: {{ type: text }}\n  alias: {{ type: text }}\n"),
+    );
+    write(
+        &at("knowledge/Copper Finch.md"),
+        "---\ntype: Class\npublic: false\nstatus: stable\ntitle: Velvet Anvil\nlabel: Marble Otter\nslug: amber-sluice\naliases: [Willow Gasket]\nalias: Cobalt Thimble\nresource: urn:ngm:class:pewter-gantry\n---\nx\n",
+    );
+    for (file, title) in [("zz-one", "Zog"), ("zz-two", "stable")] {
+        write(
+            &at(&format!("knowledge/{file}.md")),
+            &format!("---\ntype: Class\npublic: false\nstatus: draft\ntitle: {title}\nresource: urn:ngm:class:{file}\n---\nx\n"),
+        );
+    }
+    repo
+}
+
+/// Every name in it blocks, wherever a public page writes it.
+#[test]
+fn every_identifier_of_a_private_page_is_checked() {
+    for name in [
+        "Velvet Anvil",
+        "Copper Finch",
+        "Marble Otter",
+        "amber-sluice",
+        "Willow Gasket",
+        "Cobalt Thimble",
+    ] {
+        for (what, extra, body) in [
+            ("prose", String::new(), format!("On {name} here.")),
+            ("a key", format!("notes: {{ '{name}': x }}\n"), "x".into()),
+            (
+                "a nested value",
+                format!("notes: [{{ a: ['see {name}'] }}]\n"),
+                "x".into(),
+            ),
+            (
+                "an identifier",
+                format!("see: 'urn:example:{name}'\n"),
+                "x".into(),
+            ),
+        ] {
+            let repo = many_names("x");
+            write(
+                &repo.path().join("knowledge/Open Quay.md"),
+                &class("Open Quay", true, &extra, &body),
+            );
+            let (code, out) = run(repo.path(), &["gate"]);
+            assert_eq!(code, 1, "{name} in {what}: {out}");
+            assert!(out.contains("PRIVATE_NAME_IN_PUBLIC_TEXT"), "{name}: {out}");
+            assert!(!out.contains(name), "{out}");
+        }
+    }
+    // The page's IRI is a reference, so it is removed and does not block.
+    let repo = many_names("On urn:ngm:class:pewter-gantry here.");
+    let (code, out) = run(repo.path(), &["gate"]);
+    assert_eq!(code, 0, "{out}");
+}
+
+/// A short name and a vocabulary word cannot block without stopping every
+/// build: they warn with a count, a local terminal lists them, and machine
+/// outputs mask them.
+#[test]
+fn a_short_or_ordinary_name_warns_is_listed_and_is_masked() {
+    let repo = many_names("The Zog is stable, and a Zog again.");
+    let (code, out) = run(repo.path(), &["gate"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("PRIVATE_NAME_COMMON_WORD"), "{out}");
+    assert!(
+        out.contains("3 mention(s) of 2 name(s) on 1 page(s)"),
+        "{out}"
+    );
+    assert!(!out.contains("Zog"), "{out}");
+    let (_, out) = run(repo.path(), &["validate", "--json"]);
+    assert!(out.contains("PRIVATE_NAME_COMMON_WORD"), "{out}");
+    assert!(!out.contains("Zog"), "{out}");
+    let (code, out) = on_a_terminal(repo.path(), &["validate", "--show-private-names"], None);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("[ordinary word] Open Quay.md:8: Zog"), "{out}");
+    assert!(
+        out.contains("[ordinary word] Open Quay.md:8: stable"),
+        "{out}"
+    );
+    let to = repo.path().join("out");
+    let (code, text) = run(repo.path(), &["build", "--out", to.to_str().unwrap()]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("PRIVATE_NAME_COMMON_WORD"), "{text}");
+    assert_eq!(holding(&to, "Zog"), Vec::<String>::new());
+}
+
+/// Four characters is long enough to block, and three is not.
+#[test]
+fn a_name_of_four_characters_blocks() {
+    for (name, code) in [("Zogu", 1), ("Zog", 0), ("Q1 7", 1), ("2026", 0)] {
+        let repo = repo(&format!("On {name} here."));
+        write(
+            &repo.path().join("knowledge/zz.md"),
+            &class(&format!("'{name}'"), false, "", "x"),
+        );
+        let (got, out) = run(repo.path(), &["gate", "--publication"]);
+        assert_eq!(got, code, "{name}: {out}");
+    }
+}
+
+/// The files below `out` that hold `word`, less the staged pages.
+fn holding(out: &Path, word: &str) -> Vec<String> {
+    let mut all = Vec::new();
+    files(out, &mut all);
+    all.iter()
+        .filter(|f| !f.starts_with(out.join("publish")))
+        .filter(|f| String::from_utf8_lossy(&std::fs::read(f).unwrap()).contains(word))
+        .map(|f| f.display().to_string())
+        .collect()
+}
+
+/// Release 0.16.0 masked these in every machine file. A build that the check
+/// does not refuse (here, a preview) must mask them still.
+#[test]
+fn machine_outputs_mask_what_release_0_16_0_masked() {
+    let names = [
+        "Velvet Anvil",
+        "Copper Finch",
+        "Marble Otter",
+        "amber-sluice",
+        "Zog",
+    ];
+    let repo = many_names(&format!("On {}; it is stable.", names.join(", ")));
+    for scope in [&[][..], &["--scope", "machine"]] {
+        let out = repo.path().join("out");
+        let args = [
+            &[
+                "build",
+                PREVIEW,
+                "--with-markdown-mirror",
+                "--out",
+                out.to_str().unwrap(),
+            ][..],
+            scope,
+        ]
+        .concat();
+        let (code, text) = locally(repo.path(), &args);
+        assert_eq!(code, 0, "{text}");
+        for name in names {
+            assert_eq!(
+                holding(&out, name),
+                Vec::<String>::new(),
+                "{name} {scope:?}"
+            );
+        }
+        assert!(!holding(&out, "[private]").is_empty(), "{scope:?}");
+    }
+}
+
+/// Markup, entities, spacing and invisible characters do not hide a name.
+#[test]
+fn a_name_is_found_as_a_reader_sees_it() {
+    for body in [
+        "_Quiet Lantern_",
+        "__Quiet Lantern__",
+        "**Quiet** Lantern",
+        "Quiet *Lantern*",
+        "Quiet <b>Lantern</b>",
+        "Quiet&nbsp;Lantern",
+        "Qu&#105;et Lantern",
+        "Quiet  Lantern",
+        "Quiet\u{a0}Lantern",
+        "Quiet\nLantern",
+        "Qui\u{ad}et Lan\u{200b}tern",
+        "\u{ff31}uiet Lantern",
+        "\u{79c1}\u{306e}Quiet Lantern\u{3067}\u{3059}",
+        "Quiet_Lantern",
+        "[x](https://example.org/Quiet%20Lantern)",
+        "![x](Quiet-Lantern.png)",
+        "Quiet %%note%%Lantern",
+        "==Quiet== Lantern",
+        "<!-- Quiet Lantern -->",
+        "x[^Quiet-Lantern]\n\n[^Quiet-Lantern]: y",
+    ] {
+        let repo = repo(body);
+        let (code, out) = run(repo.path(), &["gate"]);
+        assert_eq!(code, 1, "{body:?}: {out}");
+        assert!(
+            out.contains("PRIVATE_NAME_IN_PUBLIC_TEXT"),
+            "{body:?}: {out}"
+        );
+    }
+    for body in [
+        "Quiet\n\nLantern",
+        "- Quiet\n- Lantern",
+        "Quiet. Lantern",
+        "Quiet Lanterns",
+    ] {
+        let repo = repo(body);
+        let (code, out) = run(repo.path(), &["gate"]);
+        assert_eq!(code, 0, "{body:?}: {out}");
+    }
+}
+
+/// The last step of a build reads the files it wrote. Here the name comes from
+/// the repository's folder, through the generation id, and from no page.
+#[test]
+fn a_name_that_reaches_a_file_from_outside_the_pages_stops_the_build() {
+    let made = repo("x");
+    let root = made.path().join("Quiet Lantern");
+    for part in ["knowledge", "working", "ontology"] {
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::rename(made.path().join(part), root.join(part)).unwrap();
+    }
+    let out = made.path().join("out");
+    let (code, text) = run(&root, &["gate"]);
+    assert_eq!(code, 0, "{text}");
+    let args = [
+        "--profile",
+        "generic",
+        "build",
+        "--out",
+        out.to_str().unwrap(),
+    ];
+    let (code, text) = run(&root, &args);
+    assert_eq!(code, 1, "{text}");
+    assert!(text.contains("PRIVATE_NAME_IN_OUTPUT"), "{text}");
+    assert!(text.contains(".generation.json"), "{text}");
+    assert!(!text.contains("PRIVATE_NAME_IN_PUBLIC_TEXT"), "{text}");
+    assert!(!out.exists(), "a refused build wrote a bundle");
+    let left: Vec<_> = std::fs::read_dir(made.path()).unwrap().collect();
+    assert_eq!(left.len(), 1, "a refused build left its staging: {left:?}");
+}
+
+/// No output of `validate` quotes a private page, in any format.
+#[test]
+fn validate_withholds_a_quoted_link_target_and_title() {
+    let repo = repo("x");
+    write(
+        &repo.path().join("knowledge/Open Quay.md"),
+        &class("Open Quay", true, "is-a: ['[[Quiet Lantern]]']\n", "x"),
+    );
+    for args in [
+        &["validate"][..],
+        &["validate", "--json"],
+        &["validate", "--vault", "all", "--json"],
+        &["validate", "--publication", "--strict", "--json"],
+    ] {
+        let (_, out) = run(repo.path(), args);
+        assert!(!out.contains("Quiet Lantern"), "{args:?}: {out}");
+    }
+    let (_, out) = run(repo.path(), &["validate", "--json"]);
+    assert!(out.contains("PUBLIC_LINKS_PRIVATE"), "{out}");
+    let (_, out) = on_a_terminal(
+        repo.path(),
+        &["validate", "--show-private-names", "--json"],
+        None,
+    );
+    assert!(out.contains("links to private `Quiet Lantern`"), "{out}");
+}
+
+/// Every file the walk can see as a page is known to the check.
+#[test]
+fn pages_outside_the_corpus_are_private_too() {
+    for (file, text) in [
+        ("knowledge/templates/Velvet Anvil.md", "x\n"),
+        ("knowledge/bases/Velvet Anvil.md", "---\npublic: true\n---\nx\n"),
+        ("knowledge/assets/b.md", "---\ntitle: Velvet Anvil\n---\nx\n"),
+        ("knowledge/Velvet Anvil.MD", "x\n"),
+        ("knowledge/c.Md", "---\ntitle: Velvet Anvil\npublic: true\n---\nx\n"),
+        ("working/journals/Velvet Anvil.md", "x\n"),
+        (
+            "working/journals/2026-12-01.md",
+            "---\naliases: [Velvet Anvil]\n---\nx\n",
+        ),
+        (
+            "ontology/retired-pages.yaml",
+            "version: 1\nretired:\n  - name: Velvet Anvil\n    vault: knowledge\n    retired: 2026-12-01\n",
+        ),
+        (
+            "ontology/retired-pages.yaml",
+            "version: 1\nretired:\n  - name: Other\n    aliases: [Velvet Anvil]\n    vault: working\n    retired: 2026-12-01\n",
+        ),
+    ] {
+        let repo = repo("On Velvet Anvil, 2026-12-01.");
+        write(&repo.path().join(file), text);
+        let (code, out) = run(repo.path(), &["gate"]);
+        assert_eq!(code, 1, "{file}: {out}");
+        assert!(out.contains("name 1: 1 on 1 page(s)"), "{file}: {out}");
+        assert!(!out.contains("name 2"), "{file}: {out}");
+        assert!(!out.contains("Velvet Anvil"), "{file}: {out}");
+        let to = repo.path().join("out");
+        let (code, text) = run(repo.path(), &["build", "--out", to.to_str().unwrap()]);
+        assert_eq!(code, 1, "{file}: {text}");
+    }
+}
+
+#[test]
+fn an_allowed_name_does_not_allow_a_shorter_private_name_inside_it() {
+    let repo = repo("The Quiet Lantern Works.");
+    write(
+        &repo.path().join("knowledge/Quiet Lantern Works.md"),
+        &class("Quiet Lantern Works", false, "", "x"),
+    );
+    let long = "  - { name: Quiet Lantern Works, page: 'urn:ngm:class:quiet-lantern-works', reason: a firm, date: 2026-12-22 }\n";
+    allow(repo.path(), long);
+    let (code, out) = run(repo.path(), &["gate"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("name 1: 1 on 1 page(s)"), "{out}");
+    allow(
+        repo.path(),
+        &format!("{long}  - {{ name: Quiet Lantern, page: 'urn:ngm:class:quiet-lantern', reason: a lamp, date: 2026-12-22 }}\n"),
+    );
+    let (code, out) = run(repo.path(), &["gate"]);
+    assert_eq!(code, 0, "{out}");
+}
+
+#[test]
+fn other_letter_case_is_listed_on_a_local_terminal() {
+    let repo = repo("x\nA quiet lantern.");
+    let (code, out) = on_a_terminal(repo.path(), &["validate", "--show-private-names"], None);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("[other letter case] Open Quay.md:9: quiet lantern (private page: urn:ngm:class:quiet-lantern)"),
+        "{out}"
+    );
+}
+
+/// An entry is for one page: a second private page with the same name is not
+/// covered by it, and the marker says which list was used.
+#[test]
+fn an_entry_allows_its_own_page_and_the_marker_records_the_list() {
+    let repo = repo("The Quiet Lantern.");
+    allow(
+        repo.path(),
+        "  - { name: Quiet Lantern, page: 'urn:ngm:class:quiet-lantern', reason: a lamp, date: 2026-12-22 }\n",
+    );
+    let out = repo.path().join("out");
+    let build = ["build", "--out", out.to_str().unwrap()];
+    let (code, text) = run(repo.path(), &build);
+    assert_eq!(code, 0, "{text}");
+    let list = std::fs::read(repo.path().join(ALLOWED)).unwrap();
+    let digest = ontomark_compile::build::generation::Artifact::of("x", &list).sha256;
+    for marker in [
+        ".generation.json",
+        "data/.generation.json",
+        "publish/.generation.json",
+    ] {
+        let marker: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(out.join(marker)).unwrap()).unwrap();
+        assert_eq!(marker["allow_list"]["entries"], 1);
+        assert_eq!(marker["allow_list"]["sha256"], digest.as_str());
+        assert!(marker.get("publishable").is_none(), "{marker}");
+    }
+    write(
+        &repo.path().join("working/notes/Quiet Lantern.md"),
+        "---\ntype: Note\npublic: false\n---\nx\n",
+    );
+    let (code, text) = run(repo.path(), &["gate"]);
+    assert_eq!(code, 1, "a later page with the name: {text}");
+    let (code, _) = run(repo.path(), &build);
+    assert_eq!(code, 1);
+}
+
+#[test]
+fn a_list_that_cannot_be_read_stops_the_gate_and_the_build() {
+    let repo = repo("x");
+    std::fs::create_dir_all(repo.path().join(ALLOWED)).unwrap();
+    let out = repo.path().join("out");
+    for args in [&["gate"][..], &["build", "--out", out.to_str().unwrap()]] {
+        let (code, text) = run(repo.path(), args);
+        assert_eq!(code, 1, "{text}");
+        assert!(text.contains("ALLOWED_PRIVATE_NAMES_UNREADABLE"), "{text}");
+    }
+    let repo = repo_with_version_2();
+    let (code, text) = run(repo.path(), &["gate"]);
+    assert_eq!(code, 1, "{text}");
+}
+
+fn repo_with_version_2() -> tempfile::TempDir {
+    let repo = repo("x");
+    write(&repo.path().join(ALLOWED), "version: 2\nallowed: []\n");
+    repo
 }

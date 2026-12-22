@@ -22,10 +22,11 @@ Both builds are stamped `--generated-at 2026-12-20T00:00:00+00:00
 --source-commit 0000000000000000000000000000000000000000`, so they are
 reproducible.
 
-## The rule (bundle contract 3)
+## The rule (bundle contract 4)
 
-No published file contains a **reference** to a private page, and **free
-text is never rewritten** (ADR-OM-014, note of 21 December 2026). A reference
+No published file contains a **reference** to a private page, and **the free
+text of the staged pages is never rewritten** (ADR-OM-014, notes of 21 and 22
+December 2026). A reference
 is a wikilink or embed, a Markdown link, image, autolink or link definition, a
 URL-bearing HTML attribute, a private page's IRI (or an IRI minted under it)
 anywhere, code included, each as a CommonMark parser reads the page (as
@@ -34,22 +35,25 @@ whose vocabulary type is a page reference, or a JSON string that is a private
 page's identity. Each is removed, or replaced by `(private link)` or by its own
 visible text where removing it would break the sentence (the table in
 `crates/ontomark-compile/src/build/redact.rs`). A private page's name written
-as plain words is free text: it is published as written, in every artefact,
-`ontomark validate` warns about it (`PRIVATE_NAME_IN_PUBLIC_TEXT`) without
-naming it, and `ontomark gate` and `ontomark build` refuse the corpus unless
-`vault/ontology/allowed-private-names.yaml` allows it, as it does here. Bundle contracts 1 and 2 masked such names with `[private]`; an
-independent review on 21 December 2026 showed that the mask rewrote public
-titles and tags, revealed the name by its position, and missed plurals, case,
-hyphenation and decomposed Unicode, so contract 3 forbids it.
+as plain words is free text: `ontomark validate` warns about it
+(`PRIVATE_NAME_IN_PUBLIC_TEXT`) without naming it, and `ontomark gate` and
+`ontomark build` refuse the corpus unless
+`vault/ontology/allowed-private-names.yaml` allows it, as it does here for every
+name but one. An allowed name is published as written, in every artefact. A
+name that only warns (another letter case, a slug, a short name) and is not
+allowed is published as written in the staged pages, and is `[private]` in
+machine files where release 0.16.0 masked it. Contract 3 did not mask at all;
+an independent review on 22 December 2026 showed that it therefore published
+names that 0.16.0 hid, so contract 4 has both layers.
 
 ## The traps
 
 | Page | Trap | Expected |
 |---|---|---|
 | `knowledge/Hidden Prototype.md` | A private class that public pages link to, relate to, cite, state, embed and name; its own `summary` and a cited source of its own | No file holds a reference to it or any of its content; its name and aliases in public prose are published as written |
-| `knowledge/Hidden Prototype.md` (aliases) | `aliases: [Shadow Model, Café Noir]` (NFC) | A public page's plain `Shadow Model` and `Café Noir` (NFD) are published as written |
-| `knowledge/AI.md` | A private page with a two-letter name | Every `AI` in public text and tags is published as written; `related-to: ['urn:ngm:class:ai']` loses the entry |
-| `knowledge/Tidewell.md`, `knowledge/Tidewell Index.md` | A private page `Tidewell` whose alias is the public page `Tidewell Index`'s title | `Tidewell Index` keeps its title, label, file names and links everywhere; `[[Tidewell Index]]` stays a link and `[[Tidewell]]` is `(private link)`; "the tidewell" and "Tidewell" in prose are as written |
+| `knowledge/Hidden Prototype.md` (aliases) | `aliases: [Shadow Model, Café Noir]` (NFC) | A public page's plain `Shadow Model` and `Café Noir` (NFD) are published as written, because the list allows both; without its entry the NFD spelling refuses the build too |
+| `knowledge/AI.md` | A private page with a two-letter name | Every `AI` in public text and tags is published as written, because the list allows it (without its entry it only warns, and is masked in machine files); `related-to: ['urn:ngm:class:ai']` loses the entry |
+| `knowledge/Tidewell.md`, `knowledge/Tidewell Index.md` | A private page `Tidewell` whose alias is the public page `Tidewell Index`'s title | `Tidewell Index` keeps its title, label, file names and links everywhere; `[[Tidewell Index]]` stays a link and `[[Tidewell]]` is `(private link)`; "Tidewell" in prose is as written; the slug `tidewell` in prose is as written in the staged page and `[private]` in the Markdown mirror |
 | `working/soundcheck.md`, `working/Harbour default soundcheck.md` | A private page named with an ordinary word that a public page's title and tag contain | The public title is `Harbour default soundcheck` and its tag `soundcheck` in every artefact; its link `[[soundcheck]]` is `(private link)` |
 | `knowledge/Public Anchor.md` | A source URL with `[` and `]`; a source `locator` and `at` naming the private class; a source whose target is the private class; a `statements` entry naming it; a text scalar naming the alias and the IRI; a list scalar and tags naming private pages; prose naming them in plural, upper-case, hyphenated and NFD spellings; a Markdown link, image, autolink, embed and wikilinks to private pages | The URL is percent-encoded; the locator, `at`, keywords, tags and prose are as written; the private source and statement are withheld whole; the IRI in the summary, the links, autolink and embeds are removed (`(private link)`, the link's own text, or nothing) |
 | `knowledge/Successor Name.md` (stamp) | `generated.via` names the private class | `via` reads `process:Hidden Prototype importer/1` everywhere, as written |
@@ -62,7 +66,7 @@ hyphenation and decomposed Unicode, so contract 3 forbids it.
 | `knowledge/Alias Carrier.md` | `aliases: [Carrier Synonym]`, which `Public Anchor` links to | `requires` resolves to `urn:ngm:class:alias-carrier`; the scaffold index lists the alias under `al` |
 | `working/Reference Syntax.md` | Every reference syntax a line-by-line redactor misses, each aimed at a private page: a backtick line that is not a fence, links split across lines, reference definitions in a quotation, a list and with the destination on the next line, HTML with unquoted, spaced and upper-case attributes, `xlink:href`, `srcset`, `poster`, `data`, `action`, `cite` and a tag split across lines, path-qualified wikilinks, heading and block anchors, an alias, an embed, an image, labels that spell the name, IRIs inside emphasis, after `id=`, inside a URL, before an em dash, upper-case and percent-encoded, an `obsidian://` URL, a table, a callout, a footnote, a fence in a quotation that Quartz's comment pass turns into prose, and a fence left open to the end, zero-width, byte-order-mark and bidirectional characters inside a target; constructs an earlier redactor left as live links on the real Quartz site: math splitting a code span, a `$$` block holding a fence line, Quartz's anchor rewrite dropping a backtick (one line and two), target spellings the site's slugifier resolves (tab, line break, no-break space, `?`, `.html`, `.MD`, a page path ending `.html`), frontmatter values in those spellings, a retired page and an unclaimed page IRI | Every reference is removed; wikilinks in code are removed too and every other byte of code is as written; the staged page names no private page by the redactor's own reading (`the_*_build_read_as_a_tree_names_no_private_page`). The independent check is the corpus's post-render scan with real Quartz |
 | `vault/ontology/retired-pages.yaml` | A tombstone list naming a retired private page, `Old Prototype`, with an alias and an IRI. Private data | Every reference to it is removed; no published file holds its entries or the file |
-| `vault/ontology/allowed-private-names.yaml` | The allow list, with every private name that the fixture writes in public text. Private data | The gate and the builds pass; with entries removed both refuse. No published file and no printed line holds a word of the list, and the list changes no published byte outside the markers of a preview (`crates/ontomark-cli/tests/private_names_cli.rs`) |
+| `vault/ontology/allowed-private-names.yaml` | The allow list, with every private name that the fixture writes in public text. Private data | The gate and the builds pass; with entries removed both refuse. No published file and no printed line holds a word of the list; without it, a preview differs only in its markers and in masked machine files (`crates/ontomark-cli/tests/private_names_cli.rs`) |
 | (added by the test) a private class, a private working note, a journal and a template | No published file depends on pages that are not published | Every published file is byte-identical with and without them, the generation markers included (their `content_digest` covers published content only) |
 | `refused/Universal Restriction.md` | `defines-as: [{ only: … }]`, outside OWL 2 EL | The build refuses with `NON_EL_DEFINITION` and writes nothing |
 | `refused/Bad Identity.md` | `resource: 'urn:ngm:class:bad[1]'`, a class's own identifier that is not an IRI | `validate` reports `INVALID_IDENTITY_IRI` and the build refuses and writes nothing |
@@ -81,7 +85,7 @@ terms, certificate cells and the text runs of the binary graph tiers. It
 asserts (a) no reference to a private page in any file, (b) each probe in
 exactly its files, unchanged, (c) no private page's content in any byte, and
 (d) every text atom that holds a probe's key holds the whole probe, so a
-sentence reads the same in every artefact and any future masking fails. The
+sentence with allowed names reads the same in every artefact. The
 census must count as public exactly what each scope publishes.
 
 ## Vendoring it

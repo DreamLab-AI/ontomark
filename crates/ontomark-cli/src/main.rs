@@ -67,6 +67,7 @@ use ontomark_compile::input::promotion::Blocker;
 use ontomark_compile::input::vocabulary::Vocabulary;
 use ontomark_compile::ir::graph::{self, VaultGraph};
 use ontomark_compile::ir::model::Corpus;
+use ontomark_compile::ir::projection::PublicationBlocked;
 use ontomark_compile::profile::{Layout, LayoutError, MissingVault, Profile};
 use ontomark_compile::write::{apply, create, edit};
 use serde_json::json;
@@ -502,13 +503,16 @@ struct BuildArgs {
     /// By default (profile `publication.redact_private_links`) such links are
     /// redacted so a private page's title never reaches the published site.
     /// This switch exists for byte-parity runs against the legacy build only.
+    /// NOT FOR PUBLICATION: every generation marker says `"publishable":
+    /// false`. Refused in CI and with `--publish-out`, and so is a build under
+    /// a profile with `redact_private_links: false`.
     #[arg(long)]
     no_redact_private_links: bool,
     /// Build although public text holds private page names the corpus does not
-    /// allow, to look at the result on this machine. NOT FOR PUBLICATION: both
-    /// generation markers say `"publishable": false`. Refused in CI and with
+    /// allow, to look at the result on this machine. NOT FOR PUBLICATION: every
+    /// generation marker says `"publishable": false`. Refused in CI and with
     /// `--publish-out`.
-    #[arg(long, conflicts_with = "publish_out")]
+    #[arg(long)]
     allow_private_names_local_preview: bool,
 }
 
@@ -687,9 +691,11 @@ impl V3Context {
     }
 }
 
-/// Variables that CI services set. Any of them, whatever its value, means the
+/// Variables that CI services set, and `ONTOMARK_CI`, which is for every
+/// service that sets none of them. Any of them, whatever its value, means the
 /// output can be kept and read by others.
-const CI_VARIABLES: [&str; 11] = [
+const CI_VARIABLES: [&str; 12] = [
+    "ONTOMARK_CI",
     "CI",
     "CONTINUOUS_INTEGRATION",
     "BUILD_NUMBER",
@@ -718,6 +724,13 @@ fn refuse_unless_local_terminal() -> anyhow::Result<()> {
          a file"
     );
     Ok(())
+}
+
+/// `true` when standard error is a person's own terminal, not a log: what is
+/// printed there may name a private page.
+fn local_error_terminal() -> bool {
+    use std::io::IsTerminal;
+    ci_variable().is_none() && std::io::stderr().is_terminal()
 }
 
 /// The first CI variable that is set.
@@ -884,25 +897,40 @@ fn run() -> anyhow::Result<ExitCode> {
             if args.show_private_names {
                 // Asked for at a local terminal: the names behind the numbers
                 // `gate` prints.
-                let (_, blocked) = private_names::check_corpus(
+                let found = private_names::check_corpus(
                     &root,
                     &profile,
                     &vocab,
                     &selected.iter().collect::<Vec<_>>(),
-                )?;
+                    profile.publication.redact_private_links,
+                )?
+                .found;
                 let mut lists = serde_json::Map::new();
-                for (role, mentions) in &blocked.mentions {
+                for (role, mentions) in &found.mentions {
                     if !cli.json {
                         println!("[{role}] private page names in public text (do not publish):");
                     }
                     let mut list = Vec::new();
                     for m in mentions {
-                        let index = blocked.index[&m.name];
+                        let index = found.index.get(&m.name);
                         if !cli.json {
-                            println!("  [{index}] {}:{}: {}", m.path, m.line, m.name);
+                            let mark = match (m.found, index) {
+                                (private_names::Found::Name, Some(index)) => index.to_string(),
+                                (private_names::Found::CommonWord, _) => "ordinary word".to_owned(),
+                                _ => "other letter case".to_owned(),
+                            };
+                            println!(
+                                "  [{mark}] {}:{}: {} (private page: {})",
+                                m.path,
+                                m.line,
+                                m.name,
+                                m.private_pages.join(", ")
+                            );
                         }
                         let mut entry = serde_json::to_value(m)?;
-                        entry["index"] = index.into();
+                        if m.found == private_names::Found::Name {
+                            entry["index"] = index.copied().into();
+                        }
                         list.push(entry);
                     }
                     lists.insert((*role).to_owned(), list.into());
@@ -923,12 +951,14 @@ fn run() -> anyhow::Result<ExitCode> {
             let mut verdicts: Vec<(&'static str, gate::Verdict)> = Vec::new();
             let selected = load(&root, &profile, &args.selector.kinds())?;
             let v3 = V3Context::load(&root, &profile, &vocab, &selected);
-            let (names, _) = private_names::check_corpus(
+            let names = private_names::check_corpus(
                 &root,
                 &profile,
                 &vocab,
                 &selected.iter().collect::<Vec<_>>(),
-            )?;
+                profile.publication.redact_private_links,
+            )?
+            .checks;
             for vault in &selected {
                 let corpus = Corpus::build(vault, &vocab);
                 let report = validate::validate_with(
@@ -1042,14 +1072,6 @@ fn run() -> anyhow::Result<ExitCode> {
         }
 
         Command::Build(args) => {
-            if args.allow_private_names_local_preview {
-                if let Some(variable) = ci_variable() {
-                    anyhow::bail!(
-                        "PREVIEW_REFUSED: --allow-private-names-local-preview does not run in CI \
-                         ({variable} is set)"
-                    );
-                }
-            }
             // The ontology projections are always built from ONE vault: OWL,
             // the indexes and the graph tiers are `knowledge/`'s by definition.
             // `--vault all` widens the `publish/` staging to `working/`'s
@@ -1084,6 +1106,14 @@ fn run() -> anyhow::Result<ExitCode> {
                 scope: args.scope.into(),
                 certificate_out: args.certificate_out.clone(),
             };
+            let not_publishable = options.not_publishable(&profile);
+            if let (Some(variable), false) = (ci_variable(), not_publishable.is_empty()) {
+                return Err(build::NotPublishable {
+                    why: not_publishable,
+                    what: format!("run in CI ({variable} is set)"),
+                }
+                .into());
+            }
             // `--with-rvdb` is the only network the build ever touches, and the
             // transport lives here, not in the compile crate.
             let embedder: Option<Box<dyn build::records::Embedder>> = args.with_rvdb.then(|| {
@@ -1135,6 +1165,19 @@ fn run() -> anyhow::Result<ExitCode> {
                     if let Some(parity) = e.downcast_ref::<build::CertificateParity>() {
                         eprintln!("ontomark: {parity}");
                         return Ok(ExitCode::from(2));
+                    }
+                    // Two refusals withhold a private name from their text. The
+                    // person at this terminal needs it.
+                    if local_error_terminal() {
+                        if let Some(PublicationBlocked::Collision(shared)) = e.downcast_ref() {
+                            eprintln!("ontomark: the shared identity (do not publish): {shared}");
+                        }
+                        if let Some(found) = e.downcast_ref::<private_names::PrivateNamesInOutput>()
+                        {
+                            for name in &found.names {
+                                eprintln!("ontomark: found (do not publish): {name}");
+                            }
+                        }
                     }
                     return Err(e);
                 }

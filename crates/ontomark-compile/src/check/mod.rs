@@ -9,6 +9,7 @@ pub mod bodies;
 pub mod conflicts;
 pub mod gate;
 pub mod private_names;
+mod published_text;
 pub mod repair;
 pub mod v3;
 pub mod validate;

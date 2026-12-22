@@ -64,7 +64,19 @@ pub struct Issue {
     /// ([`Issue::shown`]).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub non_public: bool,
+    /// The message quotes a private page's name, though the page is public.
+    /// Output that may be read by others withholds it.
+    #[serde(skip)]
+    pub message_names_private: bool,
+    /// The public page's path holds a private page's name; withheld likewise.
+    #[serde(skip)]
+    pub path_names_private: bool,
 }
+
+/// What stands in for a message that quotes a private page's name.
+const NAME_WITHHELD: &str =
+    "the text names a private page and is withheld: run `ontomark validate \
+                             --show-private-names` locally for it";
 
 /// What stands in for a non-public page's name in redacted output.
 pub const NON_PUBLIC_PAGE: &str = "(a non-public page)";
@@ -82,19 +94,28 @@ impl Issue {
                 self.severity.as_str(),
                 self.code
             )
-        } else {
+        } else if show_private_names {
             self.to_string()
+        } else {
+            self.redacted().to_string()
         }
     }
 
     /// This issue as redacted output carries it: a non-public page's path
-    /// and message replaced.
+    /// and message replaced, and so are those that name a private page.
     #[must_use]
     pub fn redacted(&self) -> Self {
         let mut out = self.clone();
         if out.non_public {
             out.path = NON_PUBLIC_PAGE.to_owned();
             out.message = String::new();
+            return out;
+        }
+        if out.path_names_private {
+            out.path = "(a public page whose path holds a private name)".to_owned();
+        }
+        if out.message_names_private {
+            out.message = NAME_WITHHELD.to_owned();
         }
         out
     }
@@ -256,6 +277,8 @@ impl Report {
             code: code.to_owned(),
             message: message.into(),
             non_public: false,
+            message_names_private: false,
+            path_names_private: false,
         });
     }
 
@@ -936,7 +959,8 @@ pub fn validate_with(
     // so the author is told (without the name: see `check::private_names`).
     let mut all: Vec<&Vault> = vec![vault];
     all.extend(siblings.vaults.iter().copied());
-    let links = crate::build::redact::PrivateLinks::new_with(&all, Some(vocab));
+    let links =
+        crate::build::redact::PrivateLinks::new_with(&all, Some(vocab)).with_profile(profile);
     // A public page the redactor refuses is never published: the build
     // refuses it (`REDACTION_REFUSED`), so validation does too.
     for (path, refused) in links.refusals(&[vault], Some(vocab)) {
@@ -947,30 +971,34 @@ pub fn validate_with(
             refused.to_string(),
         );
     }
-    match crate::check::private_names::Matcher::new(
-        &links.private_names(crate::check::private_names::MIN_NAME_LEN),
-    ) {
-        Ok(matcher) => crate::check::private_names::report(
-            &mut report,
-            &crate::check::private_names::mentions(vault, &links, Some(vocab), &matcher),
-        ),
-        Err(e) => report.push(
-            "",
-            Severity::Warning,
-            crate::check::private_names::CODE,
-            format!("private page names could not be checked: {e}"),
-        ),
-    }
-
-    if let Err(e) =
-        crate::check::private_names::report_other_case(&mut report, vault, &links, vocab)
-    {
-        report.push(
-            "",
-            Severity::Warning,
-            crate::check::private_names::OTHER_CASE,
-            format!("private page names could not be checked: {e}"),
-        );
+    // Read as a build under this profile would publish them.
+    let clean = profile.publication.redact_private_links;
+    match crate::check::private_names::Matcher::new(links.private_names()) {
+        Ok(matcher) => {
+            crate::check::private_names::report(
+                &mut report,
+                &crate::check::private_names::mentions(vault, &links, Some(vocab), &matcher, clean),
+            );
+            // Any other finding on a public page can quote a private page: a
+            // link target, a title. Redacted output leaves such a text out.
+            for issue in &mut report.issues {
+                issue.message_names_private = matcher.named_in(&issue.message);
+                issue.path_names_private = matcher.named_in(&issue.path);
+            }
+        }
+        // Fail closed: nothing is known of what the findings quote.
+        Err(e) => {
+            for issue in &mut report.issues {
+                issue.message_names_private = true;
+                issue.path_names_private = true;
+            }
+            report.push(
+                "",
+                Severity::Warning,
+                crate::check::private_names::CODE,
+                format!("private page names could not be checked: {e}"),
+            );
+        }
     }
 
     let mut non_public: std::collections::HashSet<String> = std::collections::HashSet::new();

@@ -10,7 +10,7 @@
 //! contract, written by hand; `expected/{public,machine}.sha256` record the
 //! emitted bytes.
 //!
-//! The rule it holds the build to (bundle contract 3, ADR-OM-014 note of 21
+//! The rule it holds the build to (bundle contract 4, ADR-OM-014 note of 21
 //! December 2026) is structural: no published file contains a reference to a
 //! private page, and free text is never rewritten. This test walks the whole
 //! output tree itself and parses every format it reads (Markdown links and the
@@ -198,7 +198,8 @@ fn check_inclusion(scope: &str) {
     let v1: Vec<String> = files(&out.join("api/pages"));
     assert_eq!(v3, v1, "{scope}: the v3 page API lists the same documents");
     if let Some(staged) = expected.get("staged") {
-        let got: BTreeSet<String> = files(&out.join("publish")).into_iter().collect();
+        let mut got: BTreeSet<String> = files(&out.join("publish")).into_iter().collect();
+        assert!(got.remove(".generation.json"), "{scope}: the pages' marker");
         assert_eq!(got, strings(staged), "{scope}: the staged publish tree");
     } else {
         assert!(!out.join("publish").exists(), "{scope}: no publish tree");
@@ -842,7 +843,7 @@ fn the_census_counts_as_public_exactly_what_is_published() {
                 .expect("JSON");
         let published = files(&out.join("publish"))
             .iter()
-            .filter(|rel| rel.as_str() != "index.md")
+            .filter(|rel| !["index.md", ".generation.json"].contains(&rel.as_str()))
             .count();
         assert_eq!(
             census["public_pages"].as_u64(),

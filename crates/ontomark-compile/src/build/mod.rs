@@ -83,6 +83,8 @@ pub struct Options {
     ///
     /// `None` takes the profile's `publication.redact_private_links`;
     /// `Some(false)` is the byte-parity switch (`--no-redact-private-links`).
+    /// A build with it off, by either, is not publishable
+    /// ([`Options::not_publishable`]).
     pub redact_private_links: Option<bool>,
     /// Build although public text holds private page names that the corpus does
     /// not allow (`check::private_names`), for a look on this machine. The
@@ -102,6 +104,39 @@ pub struct Options {
     pub certificate_out: Option<PathBuf>,
 }
 
+impl Options {
+    /// Why a build with these options must not be published; empty when it may
+    /// be. Such a build says `"publishable": false` in every marker, refuses
+    /// `publish_out` ([`NotPublishable`]) and refuses no private name. A
+    /// caller that can tell it runs in CI refuses the build there.
+    #[must_use]
+    pub fn not_publishable(&self, profile: &Profile) -> Vec<&'static str> {
+        let mut why = Vec::new();
+        if self.private_names_local_preview {
+            why.push("--allow-private-names-local-preview is given");
+        }
+        match self.redact_private_links {
+            Some(false) => why.push("--no-redact-private-links is given"),
+            None if !profile.publication.redact_private_links => {
+                why.push("the profile sets `redact_private_links: false`");
+            }
+            _ => {}
+        }
+        why
+    }
+}
+
+/// A build that must not be published was asked to write pages for
+/// publication.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("NOT_PUBLISHABLE: {}, so this build cannot {what}", why.join(" and "))]
+pub struct NotPublishable {
+    /// The reasons ([`Options::not_publishable`]).
+    pub why: Vec<&'static str>,
+    /// What was asked for.
+    pub what: String,
+}
+
 /// Public text holds private page names that the corpus does not allow. No
 /// bundle is written. The text gives counts and public paths, never a name.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -109,30 +144,47 @@ pub struct Options {
 pub struct PrivateNamesInPublicText(String);
 
 /// The check that `ontomark gate` runs (`check::private_names::check_corpus`),
-/// over the vaults this build publishes.
+/// over the vaults this build publishes. `not_publishable` is why the build may
+/// not be published ([`Options::not_publishable`]); it is then not refused.
 fn refuse_private_names(
     options: &Options,
     profile: &Profile,
     vocab: &Vocabulary,
     published: &[&Vault],
-) -> anyhow::Result<()> {
-    let (checks, _) =
-        crate::check::private_names::check_corpus(&options.repo_root, profile, vocab, published)?;
-    let failed: Vec<String> = checks
+    not_publishable: &[&'static str],
+) -> anyhow::Result<crate::check::private_names::Checked> {
+    let redacted = options
+        .redact_private_links
+        .unwrap_or(profile.publication.redact_private_links);
+    let checked = crate::check::private_names::check_corpus(
+        &options.repo_root,
+        profile,
+        vocab,
+        published,
+        redacted,
+    )?;
+    let failed: Vec<String> = checked
+        .checks
         .iter()
         .filter(|(_, c)| !c.passed())
         .map(|(role, c)| format!("[{role}] {}", c.detail()))
         .collect();
-    if options.private_names_local_preview {
+    if !not_publishable.is_empty() {
         eprintln!(
-            "ontomark: LOCAL PREVIEW, NOT PUBLISHABLE: private page names in public text are not \
-             refused, and the generation markers say so. {}",
+            "ontomark: LOCAL PREVIEW, NOT PUBLISHABLE: {}. Private page names in public text are \
+             not refused, and the generation markers say so. {}",
+            not_publishable.join(" and "),
             failed.join(" ")
         );
-        return Ok(());
+        return Ok(checked);
     }
     if failed.is_empty() {
-        return Ok(());
+        for (role, check) in &checked.checks {
+            if check.other_case.mentions + check.common_word.mentions > 0 {
+                eprintln!("ontomark: [{role}] {}", check.detail());
+            }
+        }
+        return Ok(checked);
     }
     Err(PrivateNamesInPublicText(failed.join(" ")).into())
 }
@@ -459,7 +511,18 @@ impl Staged {
 
     /// Write into a fresh staging directory beside `out`, then swap it in
     /// ([`swap_in`]): the previous bundle survives any failure.
+    #[cfg(test)]
     fn promote(&self, out: &Path) -> anyhow::Result<()> {
+        self.promote_checked(out, |_| Ok(()))
+    }
+
+    /// [`Self::promote`], swapping the staging directory in only when `check`
+    /// accepts it as it was written.
+    fn promote_checked(
+        &self,
+        out: &Path,
+        check: impl FnOnce(&Path) -> anyhow::Result<()>,
+    ) -> anyhow::Result<()> {
         let parent = out.parent().unwrap_or(Path::new("."));
         std::fs::create_dir_all(parent)
             .with_context(|| format!("creating {}", parent.display()))?;
@@ -478,6 +541,10 @@ impl Staged {
                 .with_context(|| format!("writing {}", target.display()))?;
         }
 
+        if let Err(refused) = check(&stage) {
+            std::fs::remove_dir_all(&stage)?;
+            return Err(refused);
+        }
         swap_in(&stage, out)
             .with_context(|| format!("promoting the bundle into {}", out.display()))?;
         Ok(())
@@ -718,6 +785,14 @@ pub fn run_with(
     if machine {
         ensure_machine_scope(options, profile)?;
     }
+    let not_publishable = options.not_publishable(profile);
+    if options.publish_out.is_some() && !not_publishable.is_empty() {
+        return Err(NotPublishable {
+            why: not_publishable,
+            what: "write pages for publication (--publish-out)".to_owned(),
+        }
+        .into());
+    }
 
     // One walk of the vault root feeds the census, the load and the held-page
     // identities (OM-00 step 1): three filters over one listing rather than
@@ -839,7 +914,7 @@ pub fn run_with(
     if let Some(links) = &private_links {
         refuse_unredactable(links, &publish_vaults, vocab)?;
     }
-    let staging =
+    let mut staging =
         publish::stage_redacted_with(&publish_vaults, private_links.as_ref(), Some(vocab))?;
 
     // Vocabulary-version-3 rules resolve against the other vault and the
@@ -857,7 +932,7 @@ pub fn run_with(
         blocking.is_empty(),
         "validation rejected {} error(s); no bundle written. First: {}",
         blocking.len(),
-        blocking[0]
+        blocking[0].redacted()
     );
     note_non_public_errors(&report, vault.kind);
 
@@ -883,13 +958,14 @@ pub fn run_with(
                 blocking.is_empty(),
                 "validation rejected {} error(s) in working/; no bundle written. First: {}",
                 blocking.len(),
-                blocking[0]
+                blocking[0].redacted()
             );
             note_non_public_errors(&working_report, VaultKind::Working);
         }
     }
 
-    refuse_private_names(options, profile, vocab, &publish_vaults)?;
+    let names = refuse_private_names(options, profile, vocab, &publish_vaults, &not_publishable)?;
+    let private_links = private_links.map(|links| links.with_allowed(names.allowed.clone()));
 
     let excluded = projection::excluded_identities_of(&vault);
     let mut merged: Option<Corpus> = None;
@@ -904,7 +980,8 @@ pub fn run_with(
         None => {
             legacy_links = redact::PrivateLinks::new_with(&[&vault], Some(vocab))
                 .with_profile(profile)
-                .with_retired(&retired_pages);
+                .with_retired(&retired_pages)
+                .with_allowed(names.allowed.clone());
             &legacy_links
         }
     };
@@ -1390,24 +1467,61 @@ pub fn run_with(
         options.stale_after.clone(),
         staged.artifacts(),
     );
-    gen.publishable = options.private_names_local_preview.then_some(false);
+    gen.publishable = (!not_publishable.is_empty()).then_some(false);
+    gen.allow_list.clone_from(&names.allow_list);
     gen.scope = options.scope;
     // Loom serves `data/` and reads its marker from there, verifying each
-    // artefact relative to that directory; the root marker keeps the whole
-    // bundle's view. Both carry the same identity. A marker cannot list its
-    // own hash, so the rule is: no marker lists itself, and the root marker
-    // lists the data marker (S2.5).
+    // artefact relative to that directory; the site is made from `publish/`,
+    // which has its own marker for the same reason; the root marker keeps the
+    // whole bundle's view. All carry the same identity. A marker cannot list
+    // its own hash, so the rule is: no marker lists itself, and the root marker
+    // lists the others (S2.5).
     let data_marker = to_indented(&gen.scoped("data"))?;
     let mut artifacts = gen.artifacts.clone();
     artifacts.push(generation::Artifact::of(
         "data/.generation.json",
         data_marker.as_bytes(),
     ));
+    if !machine {
+        let marker = to_indented(&gen.scoped("publish"))?;
+        artifacts.push(generation::Artifact::of(
+            "publish/.generation.json",
+            marker.as_bytes(),
+        ));
+        if options.publish_out.is_some() {
+            staging.files.push(publish::StagedPage {
+                path: "publish/.generation.json".to_owned(),
+                content: marker,
+            });
+        } else {
+            staged.add("publish/.generation.json", marker);
+        }
+    }
     let root_marker = generation::Generation { artifacts, ..gen };
     staged.add("data/.generation.json", data_marker);
     staged.add(".generation.json", to_indented(&root_marker)?);
     staged.ensure_single_claims()?;
-    staged.promote(&options.out)?;
+    // The last check reads what was written, not what was meant to be. The
+    // pages for `--publish-out` are written out and checked before the bundle
+    // is swapped in, so a refusal of either leaves both previous publications
+    // in place; they are swapped in after it, because their directory may be
+    // inside the bundle's.
+    let last_check = |stage: &Path| {
+        if not_publishable.is_empty() {
+            names.refuse_unexpected_in(stage)
+        } else {
+            Ok(())
+        }
+    };
+    staged.promote_checked(&options.out, |stage| {
+        last_check(stage)?;
+        if options.publish_out.is_some() {
+            let pages = stage.with_extension("pages");
+            publish::write_checked(&staging, &pages, last_check)?;
+            std::fs::remove_dir_all(&pages)?;
+        }
+        Ok(())
+    })?;
     if let Some(dir) = &options.publish_out {
         publish::write_to(&staging, dir)?;
     }

@@ -200,7 +200,15 @@ impl Frontmatter {
     /// by its title or alias is still known to be a link to a private page.
     #[must_use]
     pub fn recover(raw: &str) -> Self {
-        const NAMING: &[&str] = &["title", "aliases", "slug", "resource", "page_resource"];
+        const NAMING: &[&str] = &[
+            "title",
+            "label",
+            "aliases",
+            "alias",
+            "slug",
+            "resource",
+            "page_resource",
+        ];
         let mut chunks: Vec<String> = Vec::new();
         for line in raw.lines() {
             let starts_key = line

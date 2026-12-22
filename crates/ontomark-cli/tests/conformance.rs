@@ -88,8 +88,29 @@ fn files(root: &Path) -> BTreeMap<String, Vec<u8>> {
     out
 }
 
+/// The variables that mark a CI run. A build that keeps references to private
+/// pages is refused there, so a test that needs one unsets them.
+const CI_VARIABLES: [&str; 12] = [
+    "ONTOMARK_CI",
+    "CI",
+    "CONTINUOUS_INTEGRATION",
+    "BUILD_NUMBER",
+    "GITHUB_ACTIONS",
+    "GITLAB_CI",
+    "BUILDKITE",
+    "CIRCLECI",
+    "JENKINS_URL",
+    "TEAMCITY_VERSION",
+    "TF_BUILD",
+    "WOODPECKER",
+];
+
 fn ontomark() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_ontomark"))
+    let mut c = Command::new(env!("CARGO_BIN_EXE_ontomark"));
+    for v in CI_VARIABLES {
+        c.env_remove(v);
+    }
+    c
 }
 
 /// Largest absolute difference tolerated between two layout coordinates.
@@ -288,8 +309,6 @@ fn build_retains_legacy_bytes_except_versioned_provenance_additions() {
         .args(["--json", "build", "--vault", &m["vault_kind"], "--stats"])
         .arg("--out")
         .arg(out.path().join("out"))
-        .arg("--publish-out")
-        .arg(out.path().join("publish"))
         .arg("--with-markdown-mirror")
         // The legacy build keeps links to non-public pages; redaction is
         // ontomark's own behaviour (EXP-04) and is tested in exp04_private_canary.
@@ -303,6 +322,10 @@ fn build_retains_legacy_bytes_except_versioned_provenance_additions() {
         "build failed: {}",
         String::from_utf8_lossy(&status.stderr)
     );
+    // Such a build is refused with `--publish-out`, which wrote the golden's two
+    // trees, so its pages are moved out of the bundle here.
+    std::fs::rename(out.path().join("out/publish"), out.path().join("publish"))
+        .expect("the staged pages");
     let expected = golden().join("expected");
     let mut diffs = tree_diff("out", &expected.join("out"), &out.path().join("out"));
     diffs.extend(tree_diff(
