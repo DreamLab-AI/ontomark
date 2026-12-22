@@ -4,6 +4,7 @@
 //! Relocated from VisionClaw `crates/vault/src/{validate,conflicts,gate,bodies,repair}.rs`
 //! at `1044b0722`.
 
+pub mod allowed_names;
 pub mod bodies;
 pub mod conflicts;
 pub mod gate;

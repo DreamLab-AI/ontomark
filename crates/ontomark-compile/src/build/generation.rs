@@ -128,6 +128,11 @@ pub struct Generation {
     /// absence means public.
     #[serde(default, skip_serializing_if = "Scope::is_public")]
     pub scope: Scope,
+    /// `false` in a local preview built although public text holds private page
+    /// names (`Options::private_names_local_preview`): the bundle must not be
+    /// published. Absent from every other marker.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub publishable: Option<bool>,
     /// Every emitted artefact.
     pub artifacts: Vec<Artifact>,
 }
@@ -295,6 +300,7 @@ pub fn generation(
         vocabulary_version,
         stale_after,
         scope: Scope::Public,
+        publishable: None,
         artifacts,
     }
 }

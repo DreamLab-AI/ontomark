@@ -101,7 +101,7 @@ Every verb takes `--json`; `--vault knowledge|working|all` selects the roles
 | --- | --- |
 | `0` | Success. |
 | `1` | A failed check (validation errors, a failing gate or conflict) or an execution error. |
-| `2` | A refusal or an invalid request: a credential on a page selected for publication, two artefacts claiming one output path, an unsatisfiable class, a definition the reasoner would not finish on, a `--scope machine` build asked for with something it cannot honour, a vault role the layout does not have, a `create`/`apply` whose guards refuse the write, or an unknown `--vault`, `--scope`, `--tier` or `--severity` value. Refusals name what they refused and write nothing. A build refused for a non-boolean `public:` flag, an identity claimed by a public and a private page, `REDACTION_REFUSED`, `TURTLE_INVALID` or a context that does not match its pin exits `1`, and writes no bundle either. |
+| `2` | A refusal or an invalid request: a credential on a page selected for publication, two artefacts claiming one output path, an unsatisfiable class, a definition the reasoner would not finish on, a `--scope machine` build asked for with something it cannot honour, a vault role the layout does not have, a `create`/`apply` whose guards refuse the write, or an unknown `--vault`, `--scope`, `--tier` or `--severity` value. Refusals name what they refused and write nothing. A build refused for a private name in public text, a non-boolean `public:` flag, an identity claimed by a public and a private page, `REDACTION_REFUSED`, `TURTLE_INVALID` or a context that does not match its pin exits `1`, and writes no bundle either. |
 
 ## What a public page publishes about a private one
 
@@ -195,9 +195,40 @@ public page whose free text contains a private page's exact title or alias as
 a whole word (case-sensitive, four characters or more, never a slug). The
 warning names the public page and the line and gives a count, never the
 private name, because validation output can be public (the CI log of a public
-repository is). To see the names on your own checkout, run
-`ontomark validate --show-private-names`. Rewrite the sentence, or write the
-name as a link, if it must not appear.
+repository is).
+
+**`ontomark gate` fails and `ontomark build` refuses** on any such name, by
+the same check; a refused build exits `1` and writes nothing. Both print counts
+by number and by page:
+`name 1: 12 on 4 page(s)`, never a name. To see which name has which number,
+run `ontomark validate --vault all --show-private-names` at your own terminal.
+That option is refused when standard output is not a terminal, or when a CI
+variable such as `CI` is set. Then rewrite the sentence, rename or publish the
+private page, or allow the name in `ontology/allowed-private-names.yaml`:
+
+```yaml
+version: 1
+allowed:
+  - name: soundcheck        # the exact title or alias, letter case included
+    reason: an ordinary word
+    date: 2026-12-22
+```
+
+Each entry needs a reason and a date. The list is private data: keep it in a
+private repository. No build reads or publishes it, and messages refer to an
+entry by its number.
+
+The rule is a baseline. It does **not** catch another letter case, a plural or
+other inflection, another spelling (hyphens, accents written as separate
+characters), a name broken across two lines, or a name of fewer than four
+characters. Names in another letter case are counted as the warning
+`PRIVATE_NAME_OTHER_CASE`, which does not block.
+
+To look at a build on your own machine before the names are settled, use
+`build --allow-private-names-local-preview`. The bundle is **not for
+publication**: both generation markers say `"publishable": false`, and a
+publishing pipeline should refuse a bundle that says so. The flag is refused in
+CI and with `--publish-out`, whose tree has no marker.
 
 Code, as the parser reads it (code spans, indented blocks and closed fenced
 blocks), is published as written, except that a wikilink to a private page and

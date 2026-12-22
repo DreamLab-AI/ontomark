@@ -255,9 +255,9 @@ struct ValidateArgs {
     strict: bool,
     /// Name non-public pages: the page of each issue found on one (otherwise
     /// "a non-public page", its vault and the code), and the private page
-    /// names each `PRIVATE_NAME_IN_PUBLIC_TEXT` warning counts. For a local
-    /// checkout only: validation output can be read beyond the authors (a CI
-    /// log), so by default it names no non-public page.
+    /// names in public text that `gate` counts by number. Refused unless
+    /// standard output is a terminal and no CI variable is set: other output
+    /// can be read beyond the authors, so it names no non-public page.
     #[arg(long)]
     show_private_names: bool,
     /// Judge as the publication build does: an error on a non-public page is
@@ -504,6 +504,12 @@ struct BuildArgs {
     /// This switch exists for byte-parity runs against the legacy build only.
     #[arg(long)]
     no_redact_private_links: bool,
+    /// Build although public text holds private page names the corpus does not
+    /// allow, to look at the result on this machine. NOT FOR PUBLICATION: both
+    /// generation markers say `"publishable": false`. Refused in CI and with
+    /// `--publish-out`.
+    #[arg(long, conflicts_with = "publish_out")]
+    allow_private_names_local_preview: bool,
 }
 
 fn main() -> ExitCode {
@@ -681,6 +687,46 @@ impl V3Context {
     }
 }
 
+/// Variables that CI services set. Any of them, whatever its value, means the
+/// output can be kept and read by others.
+const CI_VARIABLES: [&str; 11] = [
+    "CI",
+    "CONTINUOUS_INTEGRATION",
+    "BUILD_NUMBER",
+    "GITHUB_ACTIONS",
+    "GITLAB_CI",
+    "BUILDKITE",
+    "CIRCLECI",
+    "JENKINS_URL",
+    "TEAMCITY_VERSION",
+    "TF_BUILD",
+    "WOODPECKER",
+];
+
+/// Private names are printed at a person's own terminal and nowhere else: a
+/// pipe, a file and a CI log can all be read later by others.
+fn refuse_unless_local_terminal() -> anyhow::Result<()> {
+    use std::io::IsTerminal;
+    if let Some(variable) = ci_variable() {
+        anyhow::bail!(
+            "PRIVATE_NAMES_REFUSED: --show-private-names does not run in CI ({variable} is set)"
+        );
+    }
+    anyhow::ensure!(
+        std::io::stdout().is_terminal(),
+        "PRIVATE_NAMES_REFUSED: --show-private-names prints to a terminal only, not to a pipe or \
+         a file"
+    );
+    Ok(())
+}
+
+/// The first CI variable that is set.
+fn ci_variable() -> Option<&'static str> {
+    CI_VARIABLES
+        .into_iter()
+        .find(|v| std::env::var_os(v).is_some())
+}
+
 /// The repair scopes for the selected vault roles, each placed by the layout.
 fn repair_scopes(
     root: &Path,
@@ -780,9 +826,11 @@ fn run() -> anyhow::Result<ExitCode> {
         Command::Ingest(args) => ingest_cmd::run(args, &root, &vocab, &profile, cli.json),
         Command::Ground(args) => ground_cmd::run(args, &root, &vocab, &profile, cli.json),
         Command::Validate(args) => {
+            if args.show_private_names {
+                refuse_unless_local_terminal()?;
+            }
             let mut failed = false;
             let mut reports = serde_json::Map::new();
-            let mut private_name_lists = serde_json::Map::new();
             let selected = load(&root, &profile, &args.selector.kinds())?;
             let v3 = V3Context::load(&root, &profile, &vocab, &selected);
             for vault in &selected {
@@ -832,37 +880,34 @@ fn run() -> anyhow::Result<ExitCode> {
                     vault.kind.role_name().to_owned(),
                     serde_json::to_value(shown)?,
                 );
-                if args.show_private_names {
-                    // Asked for explicitly, on a local checkout: the names the
-                    // warnings above count (see `check::private_names`).
-                    let siblings = v3.siblings(vault, &selected);
-                    let mut all: Vec<&Vault> = vec![vault];
-                    all.extend(siblings.vaults.iter().copied());
-                    let links =
-                        ontomark_compile::build::redact::PrivateLinks::new_with(&all, Some(&vocab));
-                    let matcher = private_names::Matcher::new(
-                        &links.private_names(private_names::MIN_NAME_LEN),
-                    )?;
-                    let found = private_names::mentions(vault, &links, Some(&vocab), &matcher);
-                    if !cli.json {
-                        println!(
-                            "  private page names in public text (local output; do not publish):"
-                        );
-                        for m in &found {
-                            println!("    {}:{}: {}", m.path, m.line, m.name);
-                        }
-                    }
-                    private_name_lists.insert(
-                        vault.kind.role_name().to_owned(),
-                        serde_json::to_value(&found)?,
-                    );
-                }
             }
             if args.show_private_names {
-                reports.insert(
-                    "private_names".to_owned(),
-                    serde_json::Value::Object(private_name_lists),
-                );
+                // Asked for at a local terminal: the names behind the numbers
+                // `gate` prints.
+                let (_, blocked) = private_names::check_corpus(
+                    &root,
+                    &profile,
+                    &vocab,
+                    &selected.iter().collect::<Vec<_>>(),
+                )?;
+                let mut lists = serde_json::Map::new();
+                for (role, mentions) in &blocked.mentions {
+                    if !cli.json {
+                        println!("[{role}] private page names in public text (do not publish):");
+                    }
+                    let mut list = Vec::new();
+                    for m in mentions {
+                        let index = blocked.index[&m.name];
+                        if !cli.json {
+                            println!("  [{index}] {}:{}: {}", m.path, m.line, m.name);
+                        }
+                        let mut entry = serde_json::to_value(m)?;
+                        entry["index"] = index.into();
+                        list.push(entry);
+                    }
+                    lists.insert((*role).to_owned(), list.into());
+                }
+                reports.insert("private_names".to_owned(), lists.into());
             }
             emit(cli.json, &serde_json::Value::Object(reports), || {})?;
             Ok(ExitCode::from(u8::from(failed)))
@@ -878,6 +923,12 @@ fn run() -> anyhow::Result<ExitCode> {
             let mut verdicts: Vec<(&'static str, gate::Verdict)> = Vec::new();
             let selected = load(&root, &profile, &args.selector.kinds())?;
             let v3 = V3Context::load(&root, &profile, &vocab, &selected);
+            let (names, _) = private_names::check_corpus(
+                &root,
+                &profile,
+                &vocab,
+                &selected.iter().collect::<Vec<_>>(),
+            )?;
             for vault in &selected {
                 let corpus = Corpus::build(vault, &vocab);
                 let report = validate::validate_with(
@@ -902,6 +953,7 @@ fn run() -> anyhow::Result<ExitCode> {
                         .map(|g| (g, &classifier as &dyn reason::Classifier)),
                     tier,
                     args.publication,
+                    names.get(vault.kind.role_name()),
                 );
                 verdicts.push((vault.kind.role_name(), verdict));
             }
@@ -990,6 +1042,14 @@ fn run() -> anyhow::Result<ExitCode> {
         }
 
         Command::Build(args) => {
+            if args.allow_private_names_local_preview {
+                if let Some(variable) = ci_variable() {
+                    anyhow::bail!(
+                        "PREVIEW_REFUSED: --allow-private-names-local-preview does not run in CI \
+                         ({variable} is set)"
+                    );
+                }
+            }
             // The ontology projections are always built from ONE vault: OWL,
             // the indexes and the graph tiers are `knowledge/`'s by definition.
             // `--vault all` widens the `publish/` staging to `working/`'s
@@ -1020,6 +1080,7 @@ fn run() -> anyhow::Result<ExitCode> {
                     .map(|commit| (commit, args.source_dirty)),
                 stale_after: args.stale_after.clone(),
                 redact_private_links: args.no_redact_private_links.then_some(false),
+                private_names_local_preview: args.allow_private_names_local_preview,
                 scope: args.scope.into(),
                 certificate_out: args.certificate_out.clone(),
             };

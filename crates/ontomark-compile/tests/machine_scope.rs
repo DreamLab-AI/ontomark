@@ -62,6 +62,7 @@ fn options(repo: &Path, out: &Path, scope: Scope) -> build::Options {
         source: Some(("0000000000000000000000000000000000000000".to_owned(), false)),
         with_working_publish: false,
         redact_private_links: None,
+        private_names_local_preview: false,
         publish_out: None,
         stale_after: None,
         scope,
@@ -88,6 +89,22 @@ fn build_scope(
     let out = scratch.path().join(scope.as_str());
     let report = run(repo, &options(repo, &out, scope));
     (out, report)
+}
+
+/// The build refuses `repo` while its public text names the private page
+/// `name`; then the corpus allows that name.
+fn refused_until_allowed(repo: &Path, name: &str) {
+    let refused = tempfile::tempdir().unwrap();
+    let (out, result) = build_scope(&refused, repo, Scope::Machine);
+    let error = format!("{:#}", result.expect_err("an unlisted private name"));
+    assert!(error.contains("PRIVATE_NAME_IN_PUBLIC_TEXT"), "{error}");
+    assert!(!error.contains(name) && !out.exists(), "{error}");
+    write(
+        &repo.join("ontology/allowed-private-names.yaml"),
+        &format!(
+            "version: 1\nallowed:\n  - {{ name: {name}, reason: a test, date: 2026-12-22 }}\n"
+        ),
+    );
 }
 
 /// Every file under `dir`, relative path to bytes.
@@ -510,6 +527,7 @@ fn public_working_text_naming_a_private_working_page_is_published_as_written() {
             "Prose naming Fixture Private Note; a link [[Fixture Private Note]].",
         ),
     );
+    refused_until_allowed(&repo, "Fixture Private Note");
     let (out, _) = built(&scratch, &repo, Scope::Machine);
     let page = json(&out, "api/pages/working/reading.json");
     assert_eq!(page["title"], "Reading Fixture Private Note");
@@ -847,6 +865,7 @@ fn a_private_working_twins_identity_is_never_published_and_public_titles_are_as_
             "Body citing urn:ngm:class:nightjar-private.",
         ),
     );
+    refused_until_allowed(&repo, "Project Nightjar Alpha");
     let (out, _report) = built(&scratch, &repo, Scope::Machine);
     let files = tree(&out);
     let diary_path = files

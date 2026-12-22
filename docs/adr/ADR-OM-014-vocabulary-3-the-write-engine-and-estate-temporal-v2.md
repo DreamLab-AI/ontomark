@@ -721,4 +721,19 @@ Re-verified. The governed paths changed since the previous verification are two 
 Two corrections to the note of 2026-12-21 on own-origin addresses:
 
 - It says a layout coordinate can differ by 0.001 from what 0.16.0 wrote. That is the difference on the `estate-small` fixture. The layout is iterated, so a last-bit difference grows with the graph: on the visionGraph corpus, the same commit built with the host's maths functions and with `libm` differs in 91 of 95 overview nodes, by at most 1.722 units in a layout that reaches 2,191 from its centre.
-- The digest of `conformance/adversarial/SHA256SUMS` is now `44e5f514…`. Only the generation markers' hashes changed, because a marker records the compiler's version; every release therefore changes this digest.
+- The digest of `conformance/adversarial/SHA256SUMS` changes with every release, because a generation marker records the compiler's version and its hash is in the list. With the allow list of the next note added, it is now `314304c2…`.
+
+## Note — 2026-12-22: a private name in public text stops the gate and the build unless the corpus allows it
+
+Header unchanged except `verified_commit`. Decided by the coordinator of the estate audit under the owner's general instruction of 21 December; the owner has not ruled and may reverse it. It changes two statements in the notes above: that `validate` only warns about private names in free text, and that making the warning blocking is left open. The rest of the design stands: free text is still published as written, or not at all.
+
+On the visionGraph corpus, 59 private titles or aliases stand as plain words in public pages (6,477 mentions on 2,148 pages, links' own text not counted). The released 0.16.0 publishes the same names, and masks none of them.
+
+- **The rule.** `ontomark gate` fails, at every tier, and `ontomark build` refuses and writes nothing, in every scope, when a public page's free text holds the exact title or an alias of a page that is not public: letter case kept, whole words, four characters or more. Free text includes the target and the shown text of the links that are left, tags, code and the page's path, which the warning did not read before.
+- **The allow list.** `ontology/allowed-private-names.yaml` in the corpus lists exact names, each with a reason and a date. A list that is malformed, or has an entry without either, stops both. No build reads or publishes the list and no message quotes it (`the_allow_list_is_never_published_or_printed`: both scopes of the adversarial fixture, and the output of `validate`, `gate`, `build`, `conflicts` and `private-set`).
+- **What is printed.** Counts by number and by public page. A page whose own path holds a private name is counted without its path. `validate --show-private-names` gives the names and their numbers, and is refused when standard output is not a terminal or a CI variable is set.
+- **What it does not catch.** Another letter case (counted as the warning `PRIVATE_NAME_OTHER_CASE`), inflections, other spellings, a name broken across lines, and shorter names.
+- **One implementation.** `check::private_names::check_corpus` serves both commands, so a user who never runs `gate` is covered.
+- **Local preview.** `build --allow-private-names-local-preview` builds in spite of the names. Both generation markers then say `"publishable": false`, and the corpus's scan of the rendered site refuses such a bundle. The flag is refused in CI and with `--publish-out`. No other marker has the field.
+- **An upgrade can refuse.** A corpus that 0.16.0 built may be refused by 0.17.0 with no change of its own. For each name: rename the private page or reword the sentence, make the page public, or allow the name with a reason.
+- **Tests.** `crates/ontomark-cli/tests/private_names_cli.rs`: ten tests, each of which failed before the part of the change it covers.

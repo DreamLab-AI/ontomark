@@ -84,6 +84,11 @@ pub struct Options {
     /// `None` takes the profile's `publication.redact_private_links`;
     /// `Some(false)` is the byte-parity switch (`--no-redact-private-links`).
     pub redact_private_links: Option<bool>,
+    /// Build although public text holds private page names that the corpus does
+    /// not allow (`check::private_names`), for a look on this machine. The
+    /// generation markers then say `"publishable": false`. `false` refuses such
+    /// a build with [`PrivateNamesInPublicText`].
+    pub private_names_local_preview: bool,
     /// Which consumer the bundle is for. [`Scope::Public`] is today's build;
     /// [`Scope::Machine`] adds `working/`'s public pages as plain records and
     /// writes no `publish/` tree (see [`ScopeConflict`] for what it refuses).
@@ -95,6 +100,41 @@ pub struct Options {
     /// [`CertificateParity`]: a generation is never published with a closure
     /// its warrant does not cover. `None` writes nothing and checks nothing.
     pub certificate_out: Option<PathBuf>,
+}
+
+/// Public text holds private page names that the corpus does not allow. No
+/// bundle is written. The text gives counts and public paths, never a name.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("the build is refused and no bundle is written. {0}")]
+pub struct PrivateNamesInPublicText(String);
+
+/// The check that `ontomark gate` runs (`check::private_names::check_corpus`),
+/// over the vaults this build publishes.
+fn refuse_private_names(
+    options: &Options,
+    profile: &Profile,
+    vocab: &Vocabulary,
+    published: &[&Vault],
+) -> anyhow::Result<()> {
+    let (checks, _) =
+        crate::check::private_names::check_corpus(&options.repo_root, profile, vocab, published)?;
+    let failed: Vec<String> = checks
+        .iter()
+        .filter(|(_, c)| !c.passed())
+        .map(|(role, c)| format!("[{role}] {}", c.detail()))
+        .collect();
+    if options.private_names_local_preview {
+        eprintln!(
+            "ontomark: LOCAL PREVIEW, NOT PUBLISHABLE: private page names in public text are not \
+             refused, and the generation markers say so. {}",
+            failed.join(" ")
+        );
+        return Ok(());
+    }
+    if failed.is_empty() {
+        return Ok(());
+    }
+    Err(PrivateNamesInPublicText(failed.join(" ")).into())
 }
 
 /// The certificate's named closure is not the classifier's (ADR-OM-009).
@@ -849,6 +889,8 @@ pub fn run_with(
         }
     }
 
+    refuse_private_names(options, profile, vocab, &publish_vaults)?;
+
     let excluded = projection::excluded_identities_of(&vault);
     let mut merged: Option<Corpus> = None;
     let mut machine_summary = None;
@@ -1348,6 +1390,7 @@ pub fn run_with(
         options.stale_after.clone(),
         staged.artifacts(),
     );
+    gen.publishable = options.private_names_local_preview.then_some(false);
     gen.scope = options.scope;
     // Loom serves `data/` and reads its marker from there, verifying each
     // artefact relative to that directory; the root marker keeps the whole
@@ -1508,6 +1551,7 @@ scalars:
             with_markdown_mirror: false,
             with_working_publish: false,
             redact_private_links: None,
+            private_names_local_preview: false,
             publish_out: None,
             generated_at: None,
             source: None,
@@ -1554,6 +1598,7 @@ scalars:
             with_markdown_mirror: false,
             with_working_publish: false,
             redact_private_links: None,
+            private_names_local_preview: false,
             publish_out: None,
             generated_at: None,
             source: None,
@@ -1728,6 +1773,7 @@ scalars:
             with_markdown_mirror: true,
             with_working_publish: false,
             redact_private_links: None,
+            private_names_local_preview: false,
             publish_out: None,
             generated_at: None,
             source: None,
@@ -1906,6 +1952,7 @@ scalars:
             with_markdown_mirror: false,
             with_working_publish: false,
             redact_private_links: None,
+            private_names_local_preview: false,
             publish_out: None,
             generated_at: None,
             source: None,
@@ -2020,6 +2067,7 @@ scalars:
             with_markdown_mirror: false,
             with_working_publish: false,
             redact_private_links: None,
+            private_names_local_preview: false,
             publish_out: None,
             generated_at: None,
             source: None,
@@ -2085,6 +2133,7 @@ scalars:
             with_markdown_mirror: false,
             with_working_publish: false,
             redact_private_links: None,
+            private_names_local_preview: false,
             publish_out: None,
             generated_at: None,
             source: None,
@@ -2114,6 +2163,7 @@ scalars:
             with_markdown_mirror: false,
             with_working_publish: false,
             redact_private_links: None,
+            private_names_local_preview: false,
             publish_out: None,
             generated_at: None,
             source: None,

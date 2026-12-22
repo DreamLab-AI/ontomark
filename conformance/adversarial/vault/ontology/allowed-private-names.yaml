@@ -1,0 +1,12 @@
+# Private names the owner allows in public text: PRIVATE. Never staged, published or logged.
+# Invented names. The tests remove entries to see the gate and the build refuse.
+version: 1
+allowed:
+  - name: soundcheck
+    reason: an ordinary word (quayside-ledger-one)
+    date: 2026-12-22
+  - { name: Hidden Prototype, reason: quayside-ledger-two, date: 2026-12-24 }
+  - { name: Shadow Model, reason: quayside-ledger-three, date: 2026-12-24 }
+  - { name: Tidewell, reason: quayside-ledger-four, date: 2026-12-24 }
+  - { name: Private Diary, reason: quayside-ledger-five, date: 2026-12-24 }
+  - { name: Held Scratch, reason: quayside-ledger-six, date: 2026-12-24 }

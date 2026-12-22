@@ -962,6 +962,17 @@ pub fn validate_with(
         ),
     }
 
+    if let Err(e) =
+        crate::check::private_names::report_other_case(&mut report, vault, &links, vocab)
+    {
+        report.push(
+            "",
+            Severity::Warning,
+            crate::check::private_names::OTHER_CASE,
+            format!("private page names could not be checked: {e}"),
+        );
+    }
+
     let mut non_public: std::collections::HashSet<String> = std::collections::HashSet::new();
     for page in &vault.pages {
         if !crate::check::v3::state::is_published_in(page, vault.kind, Some(vocab)) {

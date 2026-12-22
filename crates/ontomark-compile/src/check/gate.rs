@@ -14,6 +14,7 @@
 use serde::Serialize;
 
 use crate::check::conflicts;
+use crate::check::private_names;
 use crate::check::validate;
 use crate::ir::model::Corpus;
 use crate::reason;
@@ -57,6 +58,9 @@ pub struct Check {
     pub status: &'static str,
     /// What the predicate found.
     pub detail: String,
+    /// The private-name check's counts, in full.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub private_names: Option<private_names::NameCheck>,
 }
 
 impl Check {
@@ -65,6 +69,7 @@ impl Check {
             name: name.to_owned(),
             status: "pass",
             detail: detail.into(),
+            private_names: None,
         }
     }
 
@@ -73,6 +78,7 @@ impl Check {
             name: name.to_owned(),
             status: "fail",
             detail: detail.into(),
+            private_names: None,
         }
     }
 
@@ -81,6 +87,7 @@ impl Check {
             name: name.to_owned(),
             status: "skip",
             detail: detail.into(),
+            private_names: None,
         }
     }
 }
@@ -125,12 +132,16 @@ pub fn run(
     graph: Option<(&crate::build::turtle::Graph, &dyn reason::Classifier)>,
     tier: Tier,
 ) -> Verdict {
-    run_for(report, corpus, graph, tier, false)
+    run_for(report, corpus, graph, tier, false, None)
 }
 
 /// [`run`]; with `publication`, an error on a non-public page is reported in
 /// the validate check's text but does not fail it, as in the publication
 /// build. A non-public page is never named in the verdict.
+///
+/// `names` is the vault's private-name check (`check::private_names::check`):
+/// an unlisted private name in public text fails the gate at every tier. `None`
+/// leaves the check out, for a caller that has one vault and no repository.
 #[must_use]
 pub fn run_for(
     report: &validate::Report,
@@ -138,6 +149,7 @@ pub fn run_for(
     graph: Option<(&crate::build::turtle::Graph, &dyn reason::Classifier)>,
     tier: Tier,
     publication: bool,
+    names: Option<&private_names::NameCheck>,
 ) -> Verdict {
     let mut checks = Vec::new();
 
@@ -171,6 +183,18 @@ pub fn run_for(
             ),
         )
     });
+
+    if let Some(names) = names {
+        let status = if names.passed() {
+            Check::pass
+        } else {
+            Check::fail
+        };
+        checks.push(Check {
+            private_names: Some(names.clone()),
+            ..status("private-names", names.detail())
+        });
+    }
 
     if tier == Tier::Full && structural_ok {
         let conflict_report = conflicts::analyse(corpus, "high");
