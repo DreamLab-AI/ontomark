@@ -48,8 +48,8 @@ tree. `--scope public` (default) is today's build, byte for byte.
    page's **yields** (is dropped from the machine bundle, with a count in the
    report), matching VisionClaw's §V1 merge where knowledge wins. **Amended
    after the first real-corpus build:** the rule is directional. A *private*
-   working page whose identity a *public* knowledge page holds (the corpus's
-   `Web3`) is harmless, is never published, adds no marker, and yields
+   working page whose identity a *public* knowledge page holds
+   is harmless, is never published, adds no marker, and yields
    silently without a count; only a public working page beside a private page
    of either vault is refused.
 5. `project_vault_with_links` generalised to take `&[(&Vault, VaultKind)]` and

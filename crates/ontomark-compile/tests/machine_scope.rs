@@ -716,7 +716,7 @@ fn machine_scope_refuses_a_non_knowledge_root_and_a_missing_working_vault() {
 
 #[test]
 fn a_private_working_twin_of_a_public_knowledge_page_yields_silently() {
-    // The real corpus has this shape (`Web3`): a private working note beside a
+    // A corpus can have this shape: a private working note beside a
     // public knowledge class of the same name. Nothing of the note is
     // published, so it is harmless and must not refuse the build.
     let (scratch, repo) = fixture_repo();

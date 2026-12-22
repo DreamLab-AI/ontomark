@@ -105,7 +105,15 @@ Every verb takes `--json`; `--vault knowledge|working|all` selects the roles
 
 ## What a public page publishes about a private one
 
-Release 0.16.0 does not have the rules in this section. It masks the names of private knowledge pages in machine outputs (never in the staged note pages), and it has no `private-set` command, no `--publication` flag, no context pins and no Turtle parse check. `ontomark --version` prints the version you run.
+Release 0.16.0 does not have the rules in this section. It has no `private-set` command, no `--publication` flag, no context pins and no Turtle parse check. `ontomark --version` prints the version you run.
+
+What 0.16.0 does with a private page's name written as plain words:
+
+- **Staged note pages (`publish/`):** it masks nothing. The name is published.
+- **Machine outputs** (Turtle, JSON-LD, page APIs, search and scaffold indexes, OKF pages, the `api/markdown` mirror): it writes `[private]` for the exact title, label or identifier of a private or held-back page in `knowledge/`, unless a public page has the same name.
+- **Not masked in machine outputs either:** that page's aliases, the names of private `working/` pages, another letter case, and text in vocabulary 3 fields such as a source's locator. Under `--scope machine` the records of `working/` pages, and only those, are also masked for the names of private `working/` pages.
+
+0.16.0 and earlier therefore leave private page names in the text of public pages. If you have published with one of them, run `ontomark gate` from 0.17.0 on that corpus.
 
 A page is public only if no field says otherwise: `public` must be the YAML
 boolean `true` wherever it appears, `visibility` must be `public` wherever it
