@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 468ebec66487befb14d361da6b67757adf222cf9
+verified_commit: 9784ceb6e85662609f404e0c757165c5d0735272
 verified_paths: [crates/ontomark-cli/src/main.rs, crates/ontomark-compile/tests/machine_scope.rs]
 owner: jjohare
 review_trigger: "a DEPRECATION.md step changes a producer, a consumer projection or the generation identity; VisionClaw ADR-2137 or Agentbox ADR-2136 is accepted or rejected"
@@ -151,3 +151,7 @@ Re-verified after a change to what `--publication` says of an unreadable page. T
 ## Re-verification — 2026-12-22 (the private-name gate)
 
 Re-verified. The governed paths changed for the gate check described in ADR-OM-014 (note of 22 December 2026). Nothing this record decided depends on it.
+
+## Re-verification — 2026-12-22 (a test comment)
+
+Re-verified. The only governed change since the previous verification is a comment in `crates/ontomark-compile/tests/machine_scope.rs`. In this record, the D1 note of the machine scope no longer names the page that showed the case.
