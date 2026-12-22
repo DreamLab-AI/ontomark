@@ -518,7 +518,7 @@ impl Matcher {
     /// page: a name in its own letter case anywhere in it, or any private name,
     /// in any letter case, alone between back-quotes. A regular English plural
     /// of a name counts as the name, and so does the singular of one
-    /// ([`other_number`]).
+    /// (`-s`, `-es`, `-y`/`-ies`).
     #[must_use]
     pub fn named_in(&self, message: &str) -> bool {
         let mut hits = Vec::new();
