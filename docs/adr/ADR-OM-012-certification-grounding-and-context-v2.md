@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: f234cc1b579932b41457da5bfb54457f34e814d5
+verified_commit: 57db3663673302445ee5ae82dedbdbcc87c4cc52
 verified_paths: [crates/ontomark-ingest/src/certification.rs, crates/ontomark-ingest/src/accept.rs, crates/ontomark-ingest/src/judge.rs, crates/ontomark-ingest/src/coverage.rs, crates/ontomark-ingest/tests/certification.rs, crates/ontomark-ingest/tests/coverage.rs, crates/ontomark-cli/src/ground_cmd.rs, crates/ontomark-cli/tests/conformance.rs, crates/ontomark-compile/src/input/okf.rs, crates/ontomark-compile/src/ir/model.rs, crates/ontomark-compile/src/build/page_api.rs, crates/ontomark-compile/src/build/okf.rs, crates/ontomark-compile/src/build/mod.rs, crates/ontomark-compile/src/write/edit.rs, conformance/fixtures/estate-small.golden/MANIFEST, crates/ontomark-compile/src/build/attribution.rs, crates/ontomark-parse/src/certification.rs, crates/ontomark-cli/src/ingest_cmd.rs, crates/ontomark-compile/src/ir/projection.rs, crates/ontomark-ingest/src/lib.rs, crates/ontomark-compile/src/check/v3/stamps.rs, crates/ontomark-write/src/actor.rs]
 owner: jjohare
 review_trigger: the first `verified` stamp written with `keys`; a release that the visionGraph publisher pins; a second actor kind admitted as human; a page API consumer that cannot take the added `certification` field
@@ -378,3 +378,7 @@ Re-verified. The governed paths changed for the gate check described in ADR-OM-0
 ## Re-verification — 2026-12-22 (the private-name check, second round)
 
 Re-verified. The governed paths changed for ADR-OM-014 (second note of 22 December 2026). The golden markers gain `publishable`, and one hash list is corrected (note 11 of the golden's manifest). The keyed certification and the generated contexts are unchanged.
+
+## Re-verification — 2026-12-22 (a documentation comment)
+
+Re-verified. The only governed change since the previous verification is a documentation comment in `crates/ontomark-compile/src/ir/projection.rs`.
