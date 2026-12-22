@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: f7407a048e00330a6de652db306e2371dee36b6c
+verified_commit: f234cc1b579932b41457da5bfb54457f34e814d5
 verified_paths: [crates/ontomark-cli/src/main.rs, crates/ontomark-compile/tests/machine_scope.rs]
 owner: jjohare
 review_trigger: "a DEPRECATION.md step changes a producer, a consumer projection or the generation identity; VisionClaw ADR-2137 or Agentbox ADR-2136 is accepted or rejected"
@@ -107,7 +107,7 @@ The ontomark compile/build pipeline was mapped into the VisionFlow diagrams-as-c
 
 Design brief: `docs/design/machine-bundle-brief.md` (advisor-reviewed; the first draft's hook point and identity scheme were wrong and are replaced). Surface: `ontomark build --scope public|machine` (clap enum, default `public`; the marker gains `scope`, omitted when public so public markers stay byte-identical). Defaults taken under the owner's standing instruction, each reversible:
 
-- **D1 twins.** The rule is directional. A public `working/` page whose un-prefixed identity matches a *private* page of either vault is a publication collision (fail closed); a public working page matching a *public* knowledge page yields to knowledge (dropped, counted), as VisionClaw's §V1 merge does; a *private* working page matching a *public* knowledge page is harmless and yields silently (never published, no marker, not counted). The first real-corpus build found this last case (`Web3`) and forced the amendment.
+- **D1 twins.** The rule is directional. A public `working/` page whose un-prefixed identity matches a *private* page of either vault is a publication collision (fail closed); a public working page matching a *public* knowledge page yields to knowledge (dropped, counted), as VisionClaw's §V1 merge does; a *private* working page matching a *public* knowledge page is harmless and yields silently (never published, no marker, not counted). The first real-corpus build found this last case and forced the amendment.
 - **D2 identity.** Working records are keyed on the vault-relative path: `page_id = working/<id>`, slug per path segment, `page_iri = <page_namespace><slug>` (the slug path, so no spaces). Machine scope only; a public bundle never carries one.
 - **D3 one resolver.** The `PrivateLinks` lookup (home vault, whole target, `#fragment` stripped, `.md` stripped) serves both redaction and plain-record links, mapped to post-disambiguation slugs; knowledge links are not re-resolved, so working edges are one-directional in v1.
 - **D4 Loom's `data/` is scope-invariant.** Scaffold gets a knowledge-only backlink map, so every `data/` artefact but the markers is byte-identical across scopes; `api/pages` backlinks may include working sources.
@@ -147,3 +147,15 @@ Re-verified after these changes: the redactor reads as the public readers do (ma
 ## Re-verification — 2026-12-21 (own-origin addresses, unreadable pages, the bound of an IRI)
 
 Re-verified after a change to what `--publication` says of an unreadable page. The one-producer rule and the projections are unchanged. The `ontomark-compile` library (654), `adversarial_bundle` (18) and `non_public_pages_cli` (7) tests pass, and the property over 200,000 generated bodies. The re-verification records that the code matches the notes; it is not a ruling on their design, which the owner has not made.
+
+## Re-verification — 2026-12-22 (the private-name gate)
+
+Re-verified. The governed paths changed for the gate check described in ADR-OM-014 (note of 22 December 2026). Nothing this record decided depends on it.
+
+## Re-verification — 2026-12-22 (a test comment)
+
+Re-verified. The only governed change since the previous verification is a comment in `crates/ontomark-compile/tests/machine_scope.rs`. In this record, the D1 note of the machine scope no longer names the page that showed the case.
+
+## Re-verification — 2026-12-22 (the private-name check, second round)
+
+Re-verified. The governed paths changed because the command line refuses and marks builds that are not for publication, and `machine_scope.rs` tests the restored mask. A machine bundle still has one producer and one explicit projection; the mask is part of that projection (ADR-OM-014, second note of 22 December 2026).

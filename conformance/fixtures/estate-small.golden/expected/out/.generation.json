@@ -8,6 +8,7 @@
   "class_count": 53,
   "page_count": 53,
   "vocabulary_version": 1,
+  "publishable": false,
   "artifacts": [
     {
       "name": "data/ontology.ttl",
@@ -1226,8 +1227,8 @@
     },
     {
       "name": "data/.generation.json",
-      "sha256": "89d41c66a34410d315fc73fc68f8aaa6aad25dd1d0e4f5219b838284826e35e9",
-      "bytes": 3332
+      "sha256": "dca75a1d37c70ed66459e6ed4e626c61c46015bba3873ff35287619a3a8a7fd6",
+      "bytes": 3356
     }
   ]
 }

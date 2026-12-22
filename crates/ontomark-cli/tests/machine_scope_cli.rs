@@ -31,9 +31,29 @@ fn repo() -> (tempfile::TempDir, PathBuf, PathBuf) {
     (scratch, repo, out)
 }
 
+/// In CI the build refuses `--no-redact-private-links` for that reason first,
+/// with exit 1 (`private_names_cli.rs`), so these run as if outside it.
+const CI_VARIABLES: [&str; 12] = [
+    "ONTOMARK_CI",
+    "CI",
+    "CONTINUOUS_INTEGRATION",
+    "BUILD_NUMBER",
+    "GITHUB_ACTIONS",
+    "GITLAB_CI",
+    "BUILDKITE",
+    "CIRCLECI",
+    "JENKINS_URL",
+    "TEAMCITY_VERSION",
+    "TF_BUILD",
+    "WOODPECKER",
+];
+
 fn build(repo: &Path, out: &Path, extra: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_ontomark"))
-        .arg("--repo")
+    let mut c = Command::new(env!("CARGO_BIN_EXE_ontomark"));
+    for v in CI_VARIABLES {
+        c.env_remove(v);
+    }
+    c.arg("--repo")
         .arg(repo)
         .args(["--profile", "estate", "build", "--out"])
         .arg(out)

@@ -1,5 +1,5 @@
 {
-  "contract": "ontomark adversarial bundle 3",
+  "contract": "ontomark adversarial bundle 4",
   "build": {
     "generated_at": "2026-12-20T00:00:00+00:00",
     "source_commit": "0000000000000000000000000000000000000000",
@@ -261,7 +261,7 @@
     },
     {
       "key": "Plain words naming",
-      "text": "Plain words naming private pages stay as written: Hidden Prototypes, HIDDEN PROTOTYPE, Hidden-Prototype-v2, Café Noir, AI, soundcheck, the tidewell and Tidewell.",
+      "text": "Plain words naming private pages stay as written: Hidden Prototypes, HIDDEN PROTOTYPE, Hidden-Prototype-v2, Café Noir, AI, soundcheck and Tidewell.",
       "carried_by": {
         "public": [
           "api/markdown/Public Anchor.md",
@@ -339,6 +339,7 @@
       "carried_by": {
         "public": [
           ".generation.json",
+          "publish/.generation.json",
           "publish/working/Harbour default soundcheck.md"
         ],
         "machine": [

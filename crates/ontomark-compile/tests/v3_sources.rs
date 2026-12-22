@@ -84,6 +84,7 @@ fn run_build(root: &Path, out: &Path) {
         source: Some(("0".repeat(40), false)),
         with_working_publish: true,
         redact_private_links: Some(true),
+        private_names_local_preview: false,
         publish_out: Some(out.join("publish")),
         stale_after: None,
         scope: Scope::Public,

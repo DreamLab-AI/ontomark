@@ -358,7 +358,20 @@ fn index_page(staging: &Staging) -> String {
 ///
 /// # Errors
 /// Any I/O failure while writing the new tree or swapping it in.
-pub fn write_to(staging: &Staging, dir: &Path) -> std::io::Result<()> {
+pub fn write_to(staging: &Staging, dir: &Path) -> anyhow::Result<()> {
+    write_checked(staging, dir, |_| Ok(()))
+}
+
+/// [`write_to`], swapping the new tree in only when `check` accepts it as it
+/// was written.
+///
+/// # Errors
+/// As [`write_to`], or `check`'s own; the previous tree then stays.
+pub fn write_checked(
+    staging: &Staging,
+    dir: &Path,
+    check: impl FnOnce(&Path) -> anyhow::Result<()>,
+) -> anyhow::Result<()> {
     let parent = dir.parent().unwrap_or(Path::new("."));
     std::fs::create_dir_all(parent)?;
     let stage = parent.join(format!(".publish-staging-{}", std::process::id()));
@@ -376,7 +389,11 @@ pub fn write_to(staging: &Staging, dir: &Path) -> std::io::Result<()> {
         }
         std::fs::write(&target, &file.content)?;
     }
-    crate::build::swap_in(&stage, dir)
+    if let Err(refused) = check(&stage) {
+        std::fs::remove_dir_all(&stage)?;
+        return Err(refused);
+    }
+    Ok(crate::build::swap_in(&stage, dir)?)
 }
 
 /// Load the vault of `kind` where `layout` places it under `repo_root`, when

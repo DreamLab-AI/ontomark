@@ -18,7 +18,7 @@ or take the static Linux x86-64 binary from a
 [GitHub release](https://github.com/DreamLab-AI/ontomark/releases):
 
 ```bash
-V=0.16.0
+V=0.17.0
 curl -fLO https://github.com/DreamLab-AI/ontomark/releases/download/v$V/ontomark-x86_64-unknown-linux-gnu
 curl -fLO https://github.com/DreamLab-AI/ontomark/releases/download/v$V/ontomark-x86_64-unknown-linux-gnu.sha256
 sha256sum --check ontomark-x86_64-unknown-linux-gnu.sha256
@@ -101,11 +101,19 @@ Every verb takes `--json`; `--vault knowledge|working|all` selects the roles
 | --- | --- |
 | `0` | Success. |
 | `1` | A failed check (validation errors, a failing gate or conflict) or an execution error. |
-| `2` | A refusal or an invalid request: a credential on a page selected for publication, two artefacts claiming one output path, an unsatisfiable class, a definition the reasoner would not finish on, a `--scope machine` build asked for with something it cannot honour, a vault role the layout does not have, a `create`/`apply` whose guards refuse the write, or an unknown `--vault`, `--scope`, `--tier` or `--severity` value. Refusals name what they refused and write nothing. A build refused for a non-boolean `public:` flag, an identity claimed by a public and a private page, `REDACTION_REFUSED`, `TURTLE_INVALID` or a context that does not match its pin exits `1`, and writes no bundle either. |
+| `2` | A refusal or an invalid request: a credential on a page selected for publication, two artefacts claiming one output path, an unsatisfiable class, a definition the reasoner would not finish on, a `--scope machine` build asked for with something it cannot honour, a vault role the layout does not have, a `create`/`apply` whose guards refuse the write, or an unknown `--vault`, `--scope`, `--tier` or `--severity` value. Refusals name what they refused and write nothing. A build refused for a private name in public text, a non-boolean `public:` flag, an identity claimed by a public and a private page, `REDACTION_REFUSED`, `TURTLE_INVALID` or a context that does not match its pin exits `1`, and writes no bundle either. |
 
 ## What a public page publishes about a private one
 
-Release 0.16.0 does not have the rules in this section. It rewrites private names in free text, and it has no `private-set` command, no `--publication` flag, no context pins and no Turtle parse check. `ontomark --version` prints the version you run.
+Release 0.16.0 does not have the rules in this section. It has no `private-set` command, no `--publication` flag, no context pins and no Turtle parse check. `ontomark --version` prints the version you run.
+
+What 0.16.0 does with a private page's name written as plain words:
+
+- **Staged note pages (`publish/`):** it masks nothing. The name is published.
+- **Machine outputs** (Turtle, JSON-LD, page APIs, search and scaffold indexes, OKF pages, the `api/markdown` mirror): it writes `[private]` for the exact title, label or identifier of a private or held-back page in `knowledge/`, unless a public page has the same name.
+- **Not masked in machine outputs either:** that page's aliases, the names of private `working/` pages, another letter case, and text in vocabulary 3 fields such as a source's locator. Under `--scope machine` the records of `working/` pages, and only those, are also masked for the names of private `working/` pages.
+
+0.16.0 and earlier therefore leave private page names in the text of public pages. If you have published with one of them, run `ontomark gate --vault all` from 0.17.0 on that corpus (without `--vault all` it reads the knowledge vault only).
 
 A page is public only if no field says otherwise: `public` must be the YAML
 boolean `true` wherever it appears, `visibility` must be `public` wherever it
@@ -116,9 +124,9 @@ Every other page is private.
 `build` follows one rule for every output it writes (the staged `publish/`
 pages, the `api/markdown` mirror, both page APIs, OKF, the Turtle and JSON-LD,
 the search, scaffold and prose indexes, the graph tiers and the certificate):
-**no output contains a reference to a private page, and free text is never
-rewritten.** Every output is built from the same cleaned page, so a sentence
-reads the same everywhere it appears.
+**no output contains a reference to a private page.** Every output is built from
+the same cleaned page. Free text is not rewritten, with one exception: machine
+outputs mask some private names (see "Machine outputs also mask" below).
 
 `build` reads each public page's body as a tree, with a CommonMark parser
 (`pulldown-cmark`, with GFM tables, footnotes, task lists and Obsidian
@@ -183,21 +191,99 @@ where the page could be published, because whether it is public cannot be
 known. In a place that is never published (journals, held-back folders,
 templates, dot folders) it is reported by code and count and stops nothing.
 
-Everything else is published exactly as you wrote it: a public page's title,
-aliases, label, tags and file name, and every word of prose and of every
-free-text field (a source's `locator` and `at`, a stamp's `via`, a summary). A
-private page's **name written as plain words** is free text and is published
-as written, in every output. `build` does not hide it, because hiding a name
-by masking it reveals it by the mask, damages public titles and tags that
-happen to contain the word, and cannot catch every spelling. Instead
-`ontomark validate` warns, as `PRIVATE_NAME_IN_PUBLIC_TEXT`, at each line of a
-public page whose free text contains a private page's exact title or alias as
-a whole word (case-sensitive, four characters or more, never a slug). The
-warning names the public page and the line and gives a count, never the
-private name, because validation output can be public (the CI log of a public
-repository is). To see the names on your own checkout, run
-`ontomark validate --show-private-names`. Rewrite the sentence, or write the
-name as a link, if it must not appear.
+Everything else you wrote is published: a public page's title, aliases, label,
+tags and file name, and every word of prose and of every free-text field (a
+source's `locator` and `at`, a stamp's `via`, a summary). A private page's
+**name written as plain words** is such text, so ontomark looks for it.
+
+**`ontomark gate` fails and `ontomark build` refuses** when what a public page
+publishes holds a name of a page that is not public (`PRIVATE_NAME_IN_PUBLIC_TEXT`).
+A refused build exits `1` and writes nothing. `validate` warns at each line.
+
+- **Which names.** Every identifier of the page: `title`, `aliases` (and
+  `alias`), `label`, file name, slug and IRIs. The pages are private pages,
+  journals (a date is not a name), retired pages, and every Markdown file the
+  loader leaves out: `templates/`, `bases/`, `assets/`, the profile's own
+  excluded folders and files ending `.MD`. A name that a public page also
+  carries is public and is not looked for.
+- **Where.** Every string of the page that is published: frontmatter, its keys
+  and identifiers included, the body, and the path.
+- **How it is read.** As a reader sees it. Emphasis, HTML tags and entities,
+  invisible characters, repeated spaces, a line break, percent-encoding, a
+  different Unicode form, and `_` or `-` between the words do not hide a name.
+  In a script without spaces between words, a name inside other text counts.
+- **Last, the files.** `build` reads back every file it is about to publish and
+  refuses (`PRIVATE_NAME_IN_OUTPUT`) on a name that the check of the pages did
+  not report or allow.
+
+Some names cannot block without stopping every build. They **warn**, with a
+count, and do not block:
+
+- `PRIVATE_NAME_OTHER_CASE`: a name in another letter case.
+- `PRIVATE_NAME_COMMON_WORD`: a name that is also an ordinary word. That is a
+  name of fewer than four characters or without a letter, a word of the
+  vocabulary, a slug of one word, or a one-word name of a file that is no page.
+
+`gate` and `build` print counts by number and by page, such as `name 1: 12 on
+4 page(s)`, and never a name, because their output can be public (the CI log of
+a public repository is). To see the names, run `ontomark validate --vault all
+--show-private-names` at your own terminal. It lists every place, the warnings
+included, with the private page that has the name. The option is refused when
+standard output is not a terminal, and in CI. No other output of `validate`
+quotes a private page.
+
+For each name, rewrite the sentence, rename or publish the private page, or
+allow the name in `ontology/allowed-private-names.yaml`:
+
+```yaml
+version: 1
+key: 0123456789abcdef0123456789abcdef   # your own random value: openssl rand -hex 32
+allowed:
+  - name: soundcheck                    # exactly this name, letter case included
+    page: urn:ngm:class:soundcheck      # the private page, as --show-private-names prints it
+    reason: an ordinary word
+    date: 2026-12-22
+```
+
+An entry allows exactly that name, for exactly that page. A shorter private
+name inside it is still checked, and a page made later with the same name needs
+its own entry. An entry without a reason stops both commands. The list is
+private data: keep it in a private repository. No build publishes it, and
+messages refer to an entry by its number. The generation markers record the
+number of entries and the file's SHA-256; `key` keeps others from testing
+guesses at the list against that digest.
+
+**Machine outputs also mask.** In every file but the staged pages, `build`
+writes `[private]` for the names that release 0.16.0 masked there (see above),
+and for the same names in vocabulary 3 text and inside a longer alias. This is a
+second layer: names that block never get that far, so in a published bundle it
+covers the names that only warn. An allowed name is not masked.
+
+**What a passing `gate` does not prove.** It does not find a plural or other
+inflection, an abbreviation, a misspelling, a translation, a name with other
+words between its words, the name of a folder, or a description that names
+nothing. It does not block the two warnings above. It does not read images or
+other attachments. It knows a deleted page only when `ontology/retired-pages.yaml`
+lists it, and it does not look in dot-folders such as `.trash/`. For a page
+without an IRI, an allow entry is bound to the path, so a new page at the same
+path inherits it.
+
+**Builds that are not for publication.** Two options build in spite of the
+names, to look at the result on your own machine:
+`--allow-private-names-local-preview`, and `--no-redact-private-links`, which
+also keeps references to private pages (a profile with `redact_private_links:
+false` does the same). Every generation marker of such a build says
+`"publishable": false`: the bundle's own, the one in `data/` and the one in
+`publish/`. The build is refused with `--publish-out` and in CI, and `gate`
+fails under such a profile.
+
+This guards against mistakes, not against the operator: whoever edits the
+marker defeats it. A publishing pipeline should refuse a bundle that has no
+marker, says `"publishable": false`, or does not match the hashes its marker
+lists. CI is recognised by the variables of these services only: `CI`,
+`CONTINUOUS_INTEGRATION`, `BUILD_NUMBER`, `GITHUB_ACTIONS`, `GITLAB_CI`,
+`BUILDKITE`, `CIRCLECI`, `JENKINS_URL`, `TEAMCITY_VERSION`, `TF_BUILD` and
+`WOODPECKER`. Set `ONTOMARK_CI=1` anywhere else that publishes or keeps logs.
 
 Code, as the parser reads it (code spans, indented blocks and closed fenced
 blocks), is published as written, except that a wikilink to a private page and

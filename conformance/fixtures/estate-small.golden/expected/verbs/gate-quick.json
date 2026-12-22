@@ -7,6 +7,28 @@
       "name": "validate",
       "status": "pass",
       "detail": "54 pages, 53 public, 0 errors, 867 warnings"
+    },
+    {
+      "name": "private-names",
+      "status": "pass",
+      "detail": "no unlisted private name in public text",
+      "private_names": {
+        "blocked_names": [],
+        "blocked_pages": [],
+        "allowed_names": 0,
+        "allowed_mentions": 0,
+        "unused_entries": [],
+        "other_case": {
+          "mentions": 0,
+          "names": 0,
+          "pages": 0
+        },
+        "common_word": {
+          "mentions": 0,
+          "names": 0,
+          "pages": 0
+        }
+      }
     }
   ]
 }

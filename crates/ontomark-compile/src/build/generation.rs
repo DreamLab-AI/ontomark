@@ -13,10 +13,12 @@
 //! * A build from a working tree with uncommitted changes under the vault
 //!   paths is `<prefix>@<sha>+dirty` with `dirty: true`, so an
 //!   uncommitted build can never masquerade as the commit.
-//! * The bundle carries the stamp twice: `<out>/.generation.json` lists every
-//!   artefact relative to `<out>`, and `<out>/data/.generation.json` — the
-//!   marker Loom reads beside its served index — lists only the `data/`
-//!   artefacts, relative to `data/` ([`Generation::scoped`]).
+//! * The bundle carries the stamp in each part that is served or published on
+//!   its own: `<out>/.generation.json` lists every artefact relative to
+//!   `<out>`; `<out>/data/.generation.json`, the marker Loom reads beside its
+//!   served index, lists only the `data/` artefacts, relative to `data/`; and
+//!   `publish/.generation.json` does the same for the staged pages, wherever
+//!   `--publish-out` puts them ([`Generation::scoped`]).
 
 use std::path::Path;
 
@@ -44,6 +46,16 @@ impl Artifact {
             bytes: content.len() as u64,
         }
     }
+}
+
+/// The list of allowed private names a build used. It identifies the list and
+/// says nothing of what is in it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AllowListUsed {
+    /// How many entries it has.
+    pub entries: usize,
+    /// Lowercase hex SHA-256 of the file.
+    pub sha256: String,
 }
 
 /// Which consumer a bundle is built for (`ontomark build --scope`).
@@ -128,6 +140,16 @@ pub struct Generation {
     /// absence means public.
     #[serde(default, skip_serializing_if = "Scope::is_public")]
     pub scope: Scope,
+    /// `false` when the bundle must not be published: a local preview built
+    /// although public text holds private page names, or a build that keeps
+    /// references to private pages (`Options::not_publishable`). Absent from
+    /// every other marker.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub publishable: Option<bool>,
+    /// The list of allowed private names this build used
+    /// (`check::allowed_names`); absent when the corpus has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allow_list: Option<AllowListUsed>,
     /// Every emitted artefact.
     pub artifacts: Vec<Artifact>,
 }
@@ -295,6 +317,8 @@ pub fn generation(
         vocabulary_version,
         stale_after,
         scope: Scope::Public,
+        publishable: None,
+        allow_list: None,
         artifacts,
     }
 }

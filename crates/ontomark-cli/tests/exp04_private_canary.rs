@@ -75,6 +75,23 @@ fn files(root: &Path) -> BTreeMap<String, Vec<u8>> {
     out
 }
 
+/// The variables that mark a CI run. A build that keeps references to private
+/// pages is refused there, so a test that needs one unsets them.
+const CI_VARIABLES: [&str; 12] = [
+    "ONTOMARK_CI",
+    "CI",
+    "CONTINUOUS_INTEGRATION",
+    "BUILD_NUMBER",
+    "GITHUB_ACTIONS",
+    "GITLAB_CI",
+    "BUILDKITE",
+    "CIRCLECI",
+    "JENKINS_URL",
+    "TEAMCITY_VERSION",
+    "TF_BUILD",
+    "WOODPECKER",
+];
+
 struct Built {
     _scratch: tempfile::TempDir,
     out: PathBuf,
@@ -91,12 +108,16 @@ fn build(vault: &Path, redact: bool) -> Built {
         .arg(vault)
         .args(["--json", "build", "--vault", "all", "--stats", "--out"])
         .arg(&out)
-        .arg("--publish-out")
-        .arg(&publish)
         .arg("--with-markdown-mirror")
         .args(["--generated-at", CLOCK, "--source-commit", COMMIT]);
-    if !redact {
+    if redact {
+        cmd.arg("--publish-out").arg(&publish);
+    } else {
+        // Refused in CI and with `--publish-out`: its pages stay in the bundle.
         cmd.arg("--no-redact-private-links");
+        for v in CI_VARIABLES {
+            cmd.env_remove(v);
+        }
     }
     let output = cmd.output().expect("run ontomark build");
     assert!(
@@ -104,6 +125,9 @@ fn build(vault: &Path, redact: bool) -> Built {
         "build failed: {}",
         String::from_utf8_lossy(&output.stderr)
     );
+    if !redact {
+        std::fs::rename(out.join("publish"), &publish).expect("the staged pages");
+    }
     Built {
         _scratch: scratch,
         out,

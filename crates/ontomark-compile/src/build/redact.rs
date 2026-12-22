@@ -230,6 +230,57 @@ struct Entry {
     iri: String,
     /// The page's `type`.
     type_name: Option<String>,
+    /// Names no link resolves by: the `label`, and the values of a singular
+    /// `alias`.
+    unlinked: Vec<String>,
+    /// What an allow list calls the page: its own IRI, or, when it states
+    /// none, its vault's role and its path without the suffix.
+    page: String,
+    /// The file is not part of the corpus ([`Vault::unloaded_pages`]).
+    unloaded: bool,
+}
+
+impl Entry {
+    fn of(p: &Page, kind: VaultKind, private: bool, namespace: &str) -> Self {
+        let stated = |key: &str| {
+            p.frontmatter
+                .text(key)
+                .map(|v| v.trim().to_owned())
+                .filter(|v| !v.is_empty())
+        };
+        let own = if kind == VaultKind::Working {
+            stated("page_resource").or_else(|| stated("resource"))
+        } else {
+            stated("resource").or_else(|| stated("page_resource"))
+        };
+        let mut unlinked = p.frontmatter.strings("alias");
+        unlinked.extend(p.frontmatter.text("label"));
+        Self {
+            private,
+            id: p.id.clone(),
+            title: p.title(),
+            slug: p.slug(),
+            aliases: p.frontmatter.strings("aliases"),
+            iri: if kind == VaultKind::Working {
+                p.frontmatter
+                    .text("page_resource")
+                    .unwrap_or_else(|| p.resource(namespace))
+            } else {
+                p.resource(namespace)
+            },
+            type_name: p.frontmatter.text("type"),
+            unlinked,
+            page: own.unwrap_or_else(|| {
+                let path = p.rel_path.with_extension("");
+                format!(
+                    "{}/{}",
+                    kind.role_name(),
+                    path.to_string_lossy().replace('\\', "/")
+                )
+            }),
+            unloaded: false,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -243,8 +294,6 @@ struct VaultIndex {
     entries: Vec<Entry>,
     /// `resource` and `page_resource` values to positions in `entries`.
     by_iri: HashMap<String, usize>,
-    /// How many of `entries` are regular pages; the journals follow them.
-    regular: usize,
 }
 
 /// What a `sources` reference names, judged by the same rule that redacts
@@ -295,8 +344,9 @@ pub struct PrivateLinks {
     /// Frontmatter keys whose vocabulary type is a page reference or a list of
     /// page references ([`reference_keys`]).
     reference_keys: HashSet<String>,
-    /// Retired non-public pages ([`PrivateLinks::with_retired`]): names no
-    /// current page carries, each a page that is not public.
+    /// Non-public pages that are not loaded: the retired ones
+    /// ([`PrivateLinks::with_retired`]) and the files the walk did not load
+    /// ([`Vault::unloaded_pages`]).
     retired: Vec<(Option<VaultKind>, Entry)>,
     /// Retired names, lower-cased, to positions in `retired`.
     retired_names: HashMap<String, usize>,
@@ -313,6 +363,8 @@ pub struct PrivateLinks {
     /// The hosts of the public site's own origins, normalised by
     /// [`site_host`] ([`PrivateLinks::with_site_origins`]).
     site_hosts: Vec<String>,
+    /// Private names the corpus allows ([`PrivateLinks::with_allowed`]).
+    allowed: HashSet<String>,
 }
 
 /// The frontmatter keys whose vocabulary type is a page reference or a list of
@@ -370,6 +422,12 @@ impl PrivateLinks {
         vocab: Option<&crate::input::vocabulary::Vocabulary>,
     ) -> Self {
         let namespace = vocab.map_or("", |v| v.namespace.as_str());
+        // A file the walk found and did not load is no page of the corpus, and
+        // its names are private all the same.
+        let unloaded: Vec<(VaultKind, Page)> = vaults
+            .iter()
+            .flat_map(|v| v.unloaded_pages().into_iter().map(|p| (v.kind, p)))
+            .collect();
         let vaults: Vec<VaultIndex> = vaults
             .iter()
             .map(|vault| {
@@ -382,25 +440,10 @@ impl PrivateLinks {
                 // Journals are never published: a link to one is a link to a
                 // non-public page. Regular pages come first so they win a clash.
                 let journals = vault.journals.iter().map(|p| (p, true));
-                let regular_count = vault.pages.len();
                 let all: Vec<(&Page, bool)> = regular.chain(journals).collect();
                 let entries: Vec<Entry> = all
                     .iter()
-                    .map(|(p, private)| Entry {
-                        private: *private,
-                        id: p.id.clone(),
-                        title: p.title(),
-                        slug: p.slug(),
-                        aliases: p.frontmatter.strings("aliases"),
-                        iri: if vault.kind == VaultKind::Working {
-                            p.frontmatter
-                                .text("page_resource")
-                                .unwrap_or_else(|| p.resource(namespace))
-                        } else {
-                            p.resource(namespace)
-                        },
-                        type_name: p.frontmatter.text("type"),
-                    })
+                    .map(|(p, private)| Entry::of(p, vault.kind, *private, namespace))
                     .collect();
                 let mut by_iri = HashMap::new();
                 for (i, (p, _)) in all.iter().enumerate() {
@@ -422,7 +465,6 @@ impl PrivateLinks {
                     slugs,
                     entries,
                     by_iri,
-                    regular: regular_count,
                 }
             })
             .collect();
@@ -443,7 +485,21 @@ impl PrivateLinks {
                 crate::input::vocabulary::Vocabulary::controlled_terms,
             ),
             site_hosts: Vec::new(),
+            allowed: HashSet::new(),
         };
+        for (kind, page) in &unloaded {
+            let entry = Entry {
+                unloaded: true,
+                ..Entry::of(page, *kind, true, namespace)
+            };
+            let iris = ["resource", "page_resource"]
+                .iter()
+                .filter_map(|key| page.frontmatter.text(key))
+                // A template's placeholder is not an IRI.
+                .filter(|iri| !iri.contains(['<', '{', ' ']))
+                .collect();
+            links.add_absent(Some(*kind), entry, iris);
+        }
         links.index_iris(None);
         links
     }
@@ -483,12 +539,6 @@ impl PrivateLinks {
     #[must_use]
     pub fn with_retired(mut self, list: &super::retired::Retired) -> Self {
         for page in &list.retired {
-            let names = page.names();
-            let current = names.iter().any(|n| {
-                self.vaults
-                    .iter()
-                    .any(|v| v.names.get(n).is_some() || v.slugs.contains_key(&quartz_slug_key(n)))
-            });
             let entry = Entry {
                 private: true,
                 id: page.name.trim().to_owned(),
@@ -500,24 +550,49 @@ impl PrivateLinks {
                 aliases: page.aliases.clone(),
                 iri: page.iris.first().cloned().unwrap_or_default(),
                 type_name: None,
+                unlinked: Vec::new(),
+                page: page.iris.first().map_or_else(
+                    || format!("retired/{}", page.name.trim()),
+                    |iri| iri.trim().to_owned(),
+                ),
+                unloaded: false,
             };
-            let at = self.retired.len();
-            if !current {
-                for name in &names {
-                    self.retired_names.entry(name.to_lowercase()).or_insert(at);
-                    self.retired_slugs
-                        .entry(quartz_slug_key(name))
-                        .or_insert(at);
-                }
-            }
-            self.retired_iris
-                .extend(page.iris.iter().map(|i| i.trim().to_owned()));
-            self.retired.push((page.vault_kind(), entry));
+            self.add_absent(page.vault_kind(), entry, page.iris.clone());
         }
         let profile = self.profile.take();
         self.index_iris(profile.as_ref());
         self.profile = profile;
         self
+    }
+
+    /// Add a private page that is not one of the loaded ones. A name a loaded
+    /// page carries stays that page's.
+    fn add_absent(&mut self, kind: Option<VaultKind>, entry: Entry, iris: Vec<String>) {
+        let stem = entry.id.rsplit('/').next().unwrap_or_default().to_owned();
+        let names: Vec<String> = [entry.id.clone(), entry.title.clone(), stem]
+            .into_iter()
+            .chain(entry.aliases.iter().cloned())
+            .filter(|n| !n.trim().is_empty())
+            .collect();
+        let current = names.iter().any(|n| {
+            self.vaults
+                .iter()
+                .any(|v| v.names.get(n).is_some() || v.slugs.contains_key(&quartz_slug_key(n)))
+        });
+        let at = self.retired.len();
+        if !current {
+            for name in &names {
+                self.retired_names
+                    .entry(name.trim().to_lowercase())
+                    .or_insert(at);
+                self.retired_slugs
+                    .entry(quartz_slug_key(name))
+                    .or_insert(at);
+            }
+        }
+        self.retired_iris
+            .extend(iris.iter().map(|i| i.trim().to_owned()));
+        self.retired.push((kind, entry));
     }
 
     /// Fill `private_iris` and `public_iris`. An IRI any public page holds is
@@ -591,30 +666,45 @@ impl PrivateLinks {
             })
     }
 
-    /// The titles and aliases of the pages that are not public, for
-    /// `validate`'s `PRIVATE_NAME_IN_PUBLIC_TEXT` warning: exact strings, at
-    /// least `min_len` characters, never a slug or an id, never a journal's
-    /// name (a date), never a vocabulary word, and never a name a public page
-    /// also carries as its title or an alias (it is public by right).
+    /// The private names the corpus's owner allows in public text: the mask of
+    /// machine outputs leaves them as written.
     #[must_use]
-    pub fn private_names(&self, min_len: usize) -> HashSet<String> {
-        let mut private = HashSet::new();
-        let mut public = HashSet::new();
-        for v in &self.vaults {
-            for e in &v.entries[..v.regular] {
-                let names = std::iter::once(e.title.trim().to_owned())
-                    .chain(e.aliases.iter().map(|a| a.trim().to_owned()));
-                if e.private {
-                    private.extend(names);
-                } else {
-                    public.extend(names);
-                }
+    pub fn with_allowed(mut self, allowed: HashSet<String>) -> Self {
+        self.allowed = allowed;
+        self
+    }
+
+    /// The names given to [`Self::with_allowed`].
+    pub(crate) fn allowed(&self) -> &HashSet<String> {
+        &self.allowed
+    }
+
+    /// Every name of every page that is not public, and what public pages
+    /// carry, for `check::private_names`: titles, aliases, labels, file names
+    /// and slugs, loaded or not, retired pages included. A date that names a
+    /// journal is not a name.
+    #[must_use]
+    pub fn private_names(&self) -> crate::check::private_names::PrivateNames {
+        let mut names = crate::check::private_names::Collector::new(&self.controlled);
+        let loaded = self.vaults.iter().flat_map(|v| &v.entries);
+        for e in loaded.chain(self.retired.iter().map(|(_, e)| e)) {
+            let stem = e.id.rsplit('/').next().unwrap_or(&e.id);
+            let all = [e.title.as_str(), stem]
+                .into_iter()
+                .chain(e.aliases.iter().map(String::as_str))
+                .chain(e.unlinked.iter().map(String::as_str));
+            if e.private {
+                names.private(&e.page, all, &e.slug, e.unloaded);
+            } else {
+                names.public(all, &e.slug);
             }
         }
-        private.retain(|n| {
-            n.chars().count() >= min_len && !public.contains(n) && !self.controlled.contains(n)
-        });
-        private
+        names.finish()
+    }
+
+    /// The private page IRIs in `text`, as written.
+    pub(crate) fn private_iris_in<'t>(&self, text: &'t str) -> Vec<&'t str> {
+        self.iris.find(text).into_iter().map(|r| &text[r]).collect()
     }
 
     fn lookup(&self, home: VaultKind, name: &str) -> Resolution<'_> {
@@ -1225,7 +1315,12 @@ impl PrivateLinks {
             {
                 rest
             }
-            _ if url.len() > 4 && url[..4].eq_ignore_ascii_case("www.") => url.as_str(),
+            _ if url
+                .get(..4)
+                .is_some_and(|www| www.eq_ignore_ascii_case("www.")) =>
+            {
+                url.as_str()
+            }
             _ => return None,
         };
         let rest = rest.trim_start_matches(['/', '\\']);
@@ -2102,6 +2197,17 @@ mod tests {
         assert_eq!(body(text).0, text);
     }
 
+    /// An address in any script is read, whatever its first bytes are: with an
+    /// own origin set, a short address was once cut inside a character.
+    #[test]
+    fn an_address_that_starts_with_non_latin_text_is_read() {
+        let links = PrivateLinks::new(&[&knowledge(), &working()])
+            .with_site_origins(&["https://notes.example.org".to_owned()]);
+        let text = "a [b](\u{65e5}\u{672c}.md) [c](ab\u{2014}d) [d](\u{1f980}\u{1f980}) <\u{e9}t\u{e9}s> e\n";
+        let clean = links.body(VaultKind::Knowledge, text, &mut Tally::default());
+        assert_eq!(clean, text);
+    }
+
     /// The public site's own origin in every spelling a browser sends to the
     /// same site: an absolute URL on it to a private page is a reference,
     /// as a relative link is. Another site's URL with the same path, and a
@@ -2622,7 +2728,7 @@ mod tests {
     }
 
     #[test]
-    fn private_names_are_exact_titles_and_aliases_never_slugs_short_words_or_public_names() {
+    fn private_names_are_every_identifier_a_public_page_does_not_also_carry() {
         let k = vault(
             VaultKind::Knowledge,
             &[
@@ -2632,14 +2738,32 @@ mod tests {
                 ),
                 (
                     "Tidewell",
-                    "---\ntype: Class\npublic: false\naliases: [Tidewell Index, QL, Book, Quantum Tidewell]\n---\nx\n",
+                    "---\ntype: Class\npublic: false\ntitle: Tide Well\nlabel: The Well\nslug: well-of-tides\naliases: [Tidewell Index, QL, Book, Quantum Tidewell]\nalias: Welly\nresource: urn:ngm:class:tw\n---\nx\n",
                 ),
-                ("AI", "---\ntype: Class\npublic: false\n---\nx\n"),
             ],
         );
-        let names = PrivateLinks::new(&[&k]).private_names(4);
-        let mut sorted: Vec<&str> = names.iter().map(String::as_str).collect();
-        sorted.sort_unstable();
-        assert_eq!(sorted, ["Quantum Tidewell", "Tidewell"]);
+        let names = PrivateLinks::new(&[&k]).private_names();
+        let mut found: Vec<(&str, bool)> = names
+            .names
+            .iter()
+            .map(|n| (n.name.as_str(), n.common))
+            .collect();
+        found.sort_unstable();
+        assert_eq!(
+            found,
+            [
+                ("QL", true),
+                ("Quantum Tidewell", false),
+                ("The Well", false),
+                ("Tide Well", false),
+                ("Tidewell", false),
+                ("Welly", false),
+                ("well-of-tides", false),
+            ]
+        );
+        assert!(names
+            .names
+            .iter()
+            .all(|n| n.pages.iter().eq(["urn:ngm:class:tw"])));
     }
 }

@@ -62,6 +62,7 @@ fn options(repo: &Path, out: &Path) -> build::Options {
         source: Some(("0000000000000000000000000000000000000000".to_owned(), false)),
         with_working_publish: false,
         redact_private_links: None,
+        private_names_local_preview: false,
         publish_out: None,
         stale_after: None,
         scope: build::Scope::Public,

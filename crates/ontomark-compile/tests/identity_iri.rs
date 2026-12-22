@@ -74,6 +74,7 @@ fn options(root: &Path, out: &Path) -> build::Options {
         source: Some(("0".repeat(40), false)),
         with_working_publish: false,
         redact_private_links: Some(true),
+        private_names_local_preview: false,
         publish_out: None,
         stale_after: None,
         scope: Scope::Public,

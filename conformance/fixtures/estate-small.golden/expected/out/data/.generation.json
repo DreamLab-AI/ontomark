@@ -8,6 +8,7 @@
   "class_count": 53,
   "page_count": 53,
   "vocabulary_version": 1,
+  "publishable": false,
   "artifacts": [
     {
       "name": "ontology.ttl",

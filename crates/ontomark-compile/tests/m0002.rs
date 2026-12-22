@@ -612,6 +612,7 @@ fn the_published_page_api_keeps_certification_and_provenance_after_the_migration
             source: Some(("0".repeat(40), false)),
             with_working_publish: false,
             redact_private_links: Some(true),
+            private_names_local_preview: false,
             publish_out: None,
             stale_after: None,
             scope: Scope::Public,

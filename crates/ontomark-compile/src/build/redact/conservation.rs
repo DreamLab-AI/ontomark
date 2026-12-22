@@ -6,6 +6,7 @@
 use std::ops::Range;
 
 use proptest::prelude::*;
+use proptest::test_runner::RngSeed;
 
 use super::{iri, PrivateLinks, Tally};
 use crate::input::page::{Page, Vault, VaultKind};
@@ -138,27 +139,69 @@ fn body() -> impl Strategy<Value = Vec<Piece>> {
     )
 }
 
-/// Where the IRI at `at` ends as a reader sees it: a backslash escape is the
-/// character it stands for, so in `iri\*word` the word is glued to the IRI by
-/// a character an IRI may hold and cannot be told from it.
+/// Where the IRI at `at` ends, as written or as any reader sees it. The site
+/// deletes every `%%…%%` comment before it reads, and then a backslash escape
+/// is the character it stands for. So in `iri\*word` and `iri%%x%%word` the word
+/// is glued to the IRI and cannot be told from it, and in `iri\*%%x%%word` too.
 fn iri_end(text: &str, at: &Range<usize>) -> usize {
     let url = text[at.clone()].starts_with("https");
-    let mut read = String::new();
-    let mut origin = Vec::new();
-    let mut chars = text[at.start..].char_indices().peekable();
-    while let Some((i, c)) = chars.next() {
-        let c = match chars.peek() {
-            Some((_, next)) if c == '\\' && next.is_ascii_punctuation() => {
-                chars.next().map_or(c, |(_, next)| next)
+    let comment = regex::Regex::new(r"%%[\s\S]*?%%").unwrap();
+    let from_iri = &text[at.start..];
+    let comments: Vec<Range<usize>> = comment.find_iter(from_iri).map(|m| m.range()).collect();
+    let mut furthest = 0;
+    for (deleted, unescaped) in [(false, false), (false, true), (true, false), (true, true)] {
+        // Each character of this reading, and where its source ends.
+        let mut read: Vec<(char, usize)> = from_iri
+            .char_indices()
+            .filter(|(i, _)| !deleted || !comments.iter().any(|c| c.contains(i)))
+            .map(|(i, c)| (c, i + c.len_utf8()))
+            .collect();
+        if unescaped {
+            let mut i = 0;
+            while i + 1 < read.len() {
+                if read[i].0 == '\\' && read[i + 1].0.is_ascii_punctuation() {
+                    read.remove(i);
+                }
+                i += 1;
             }
-            _ => c,
-        };
-        read.push(c);
-        let end = chars.peek().map_or(text.len() - at.start, |(j, _)| *j);
-        origin.extend(std::iter::repeat_n((i, end), c.len_utf8()));
+        }
+        let seen: String = read.iter().map(|(c, _)| c).collect();
+        let end = iri::url_end(&seen, 0, at.len(), url);
+        let last = seen[..end].chars().count() - 1;
+        furthest = furthest.max(at.start + read[last].1);
     }
-    let seen = iri::url_end(&read, 0, at.len(), url);
-    (at.start + origin[seen - 1].1).max(iri::url_end(text, at.start, at.end, url))
+    furthest
+}
+
+/// Where the link address that opens with the `(` at `open` ends: CommonMark
+/// lets it hold brackets, and parentheses in pairs, and no white space.
+fn address_end(text: &str, open: usize) -> Option<usize> {
+    let mut depth = 0_usize;
+    for (i, c) in text[open..].char_indices() {
+        match c {
+            '(' => depth += 1,
+            ')' if depth == 1 => return Some(open + i + 1),
+            ')' => depth -= 1,
+            c if c.is_whitespace() => return None,
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Where the `!` stands that makes a link written after `text` an embed, which
+/// is removed whole. The site deletes the comments between the two before it
+/// reads, so they are part of the embed.
+fn embed_mark(text: &str) -> Option<usize> {
+    let comments = regex::Regex::new(r"%%[\s\S]*?%%").unwrap();
+    let mut end = text.len();
+    for c in comments.find_iter(text).collect::<Vec<_>>().iter().rev() {
+        if c.end() != end {
+            break;
+        }
+        end = c.start();
+    }
+    text[..end].ends_with('!').then(|| end - 1)
 }
 
 /// The body, and the ranges of it that belong to its references.
@@ -166,18 +209,18 @@ fn render(pieces: &[Piece]) -> (String, Vec<Range<usize>>) {
     let mut text = String::new();
     let mut gone: Vec<Range<usize>> = Vec::new();
     let mut iris = Vec::new();
+    let mut references: Vec<Range<usize>> = Vec::new();
     for piece in pieces {
         match piece {
             Piece::Text(t) => text.push_str(t),
             Piece::Reference(before, label, after) => {
                 let at = text.len();
-                // A `!` before a link makes it an embed, removed whole.
-                let embed = text.ends_with('!') && before.starts_with('[');
+                let embed = embed_mark(&text).filter(|_| before.starts_with('['));
                 text.push_str(before);
-                if embed {
+                if let Some(mark) = embed {
                     text.push_str(label);
                     text.push_str(after);
-                    gone.push(at..text.len());
+                    gone.push(mark..text.len());
                     continue;
                 }
                 if !before.is_empty() {
@@ -189,6 +232,7 @@ fn render(pieces: &[Piece]) -> (String, Vec<Range<usize>>) {
                 if !after.is_empty() {
                     gone.push(at..text.len());
                 }
+                references.push(at - label.len() - before.len()..text.len());
             }
             Piece::Iri(i) => {
                 iris.push(text.len()..text.len() + i.len());
@@ -213,8 +257,157 @@ fn render(pieces: &[Piece]) -> (String, Vec<Range<usize>>) {
             .map(|m| m.range())
             .collect::<Vec<_>>(),
     );
+    // `](…)` closes a link whose address holds a private one: the address goes
+    // with the link, words written against the private IRI inside it included.
+    let addresses: Vec<Range<usize>> = text
+        .match_indices("](")
+        .filter_map(|(at, _)| Some(at..address_end(&text, at + 1)?))
+        .filter(|m| gone.iter().any(|g| m.start < g.start && g.start < m.end))
+        .collect();
+    // `[[…|label]](…)` is one link to CommonMark, and its text is itself a
+    // private reference: the link goes whole, label included.
+    gone.extend(
+        references
+            .into_iter()
+            .filter(|r| addresses.iter().any(|a| a.start + 1 == r.end)),
+    );
+    gone.extend(addresses);
     gone.sort_by_key(|r| r.start);
     (text, gone)
+}
+
+/// What the property asserts of one body.
+fn conserved(pieces: &[Piece]) -> Result<(), String> {
+    let links = links();
+    let (text, gone) = render(pieces);
+    // A page the redactor cannot make safe is refused, not published.
+    let Ok(out) = links.redact_text(VaultKind::Knowledge, &text, &mut Tally::default()) else {
+        return Ok(());
+    };
+    if links.holds_private_iri(&out) || out.contains("[[Secret Thing") {
+        return Err(format!("a reference survives: {text:?} -> {out:?}"));
+    }
+    if let Some(lost) = first_lost(&words_outside(&text, &gone), &out) {
+        return Err(format!("lost {lost:?}: {text:?} -> {out:?}"));
+    }
+    let again = links.redact_text(VaultKind::Knowledge, &out, &mut Tally::default());
+    if again.as_deref() != Ok(out.as_str()) {
+        return Err(format!("not settled: {text:?} -> {out:?} -> {again:?}"));
+    }
+    Ok(())
+}
+
+/// The body a hosted run generated on 22 December 2026: the two brackets and
+/// the parentheses make one link, `Word0` is part of its address, and the
+/// whole link is a reference.
+#[test]
+fn a_word_written_against_a_private_iri_in_a_link_address_goes_with_the_link() {
+    let text = |s: &str| Piece::Text(s.to_owned());
+    let pieces = [
+        Piece::Reference("[[Secret Thing]]".into(), String::new(), String::new()),
+        text("("),
+        text("Word0"),
+        Piece::Iri(PRIVATE_IRI.to_owned()),
+        text(")"),
+    ];
+    assert_eq!(
+        render(&pieces).0,
+        "[[Secret Thing]](Word0urn:ngm:class:secret-thing)"
+    );
+    assert_eq!(conserved(&pieces), Ok(()));
+}
+
+/// The site deletes the comment, and then reads `/Word0` as part of the IRI.
+#[test]
+fn a_word_the_site_glues_to_a_private_iri_by_deleting_a_comment_goes_with_it() {
+    let text = |s: &str| Piece::Text(s.to_owned());
+    let pieces = [
+        Piece::Iri(PRIVATE_IRI.to_owned()),
+        text("%%"),
+        text("\n$$\n"),
+        text("%%"),
+        text("/"),
+        text("Word0"),
+    ];
+    assert_eq!(conserved(&pieces), Ok(()));
+}
+
+/// A private link in the text of a link to a private address.
+#[test]
+fn a_private_link_inside_a_private_link_goes_whole() {
+    let pieces = [
+        Piece::Reference(
+            "[[Secret Thing|".to_owned(),
+            "Word0".to_owned(),
+            "]]".to_owned(),
+        ),
+        Piece::Text("(".to_owned()),
+        Piece::Iri(PRIVATE_IRI.to_owned()),
+        Piece::Text(")".to_owned()),
+    ];
+    assert_eq!(conserved(&pieces), Ok(()));
+}
+
+/// `![[…]]` is an embed when a comment stands between the `!` and the link.
+#[test]
+fn a_link_a_deleted_comment_turns_into_an_embed_goes_whole() {
+    let text = |s: &str| Piece::Text(s.to_owned());
+    let label = "Word0".to_owned();
+    let pieces = [
+        text("!"),
+        text("%%"),
+        text("%%"),
+        Piece::Reference("[[Secret Thing|".to_owned(), label, "]]".to_owned()),
+    ];
+    assert_eq!(conserved(&pieces), Ok(()));
+}
+
+#[test]
+fn a_word_glued_to_a_private_iri_by_an_escape_and_a_comment_goes_with_it() {
+    let text = |t: &str| Piece::Text(t.to_owned());
+    let pieces = [
+        Piece::Iri(PRIVATE_IRI.to_owned()),
+        text("\\*"),
+        text("%%"),
+        text("|"),
+        text("%%"),
+        text("Word0"),
+    ];
+    assert_eq!(conserved(&pieces), Ok(()));
+}
+
+#[test]
+fn a_comment_between_an_embed_mark_and_its_link_goes_with_the_embed() {
+    let text = |t: &str| Piece::Text(t.to_owned());
+    let pieces = [
+        text("Word1 !"),
+        text("%%"),
+        text("Word0"),
+        text("%%"),
+        Piece::Reference(
+            "[[Secret Thing|".to_owned(),
+            "Word0".to_owned(),
+            "]]".to_owned(),
+        ),
+    ];
+    assert_eq!(conserved(&pieces), Ok(()));
+}
+
+#[test]
+fn a_private_link_in_the_address_of_another_goes_with_it() {
+    let text = |t: &str| Piece::Text(t.to_owned());
+    let pieces = [
+        Piece::Reference("[[Secret Thing]]".into(), String::new(), String::new()),
+        text("("),
+        Piece::Reference(
+            "[".to_owned(),
+            "Word0".to_owned(),
+            "](Secret%20Thing.md)".to_owned(),
+        ),
+        Piece::Iri(PRIVATE_IRI.to_owned()),
+        text(")"),
+    ];
+    assert_eq!(conserved(&pieces), Ok(()));
 }
 
 /// The words of `text` outside `gone`, in order.
@@ -238,29 +431,31 @@ fn first_lost(want: &[String], have: &str) -> Option<String> {
     None
 }
 
-proptest! {
-    #![proptest_config(ProptestConfig {
-        cases: std::env::var("ONTOMARK_CONSERVATION_CASES")
-            .ok()
-            .and_then(|n| n.parse().ok())
-            .unwrap_or(2_000),
+/// Without `ONTOMARK_CONSERVATION_CASES`, the same 2,000 cases every time, so a
+/// change is judged by what it changes. With it, that many new ones: the search
+/// for a case nobody has thought of, run by hand before a release.
+/// (`PROPTEST_RNG_SEED` picks the cases in both.)
+fn config() -> ProptestConfig {
+    let search = std::env::var("ONTOMARK_CONSERVATION_CASES")
+        .ok()
+        .and_then(|n| n.parse().ok());
+    let default = ProptestConfig::default();
+    ProptestConfig {
+        cases: search.unwrap_or(2_000),
+        rng_seed: match (search, default.rng_seed) {
+            (None, RngSeed::Random) => RngSeed::Fixed(20_261_222),
+            (_, seed) => seed,
+        },
         failure_persistence: None,
-        ..ProptestConfig::default()
-    })]
+        ..default
+    }
+}
+
+proptest! {
+    #![proptest_config(config())]
 
     #[test]
     fn no_word_outside_a_reference_is_lost_and_no_reference_survives(pieces in body()) {
-        let links = links();
-        let (text, gone) = render(&pieces);
-        let mut tally = Tally::default();
-        // A page the redactor cannot make safe is refused, not published.
-        if let Ok(out) = links.redact_text(VaultKind::Knowledge, &text, &mut tally) {
-            prop_assert!(!links.holds_private_iri(&out), "{text:?} -> {out:?}");
-            prop_assert!(!out.contains("[[Secret Thing"), "{text:?} -> {out:?}");
-            let lost = first_lost(&words_outside(&text, &gone), &out);
-            prop_assert!(lost.is_none(), "lost {lost:?}: {text:?} -> {out:?}");
-            let again = links.redact_text(VaultKind::Knowledge, &out, &mut Tally::default());
-            prop_assert_eq!(again.as_deref(), Ok(out.as_str()));
-        }
+        prop_assert_eq!(conserved(&pieces), Ok(()));
     }
 }

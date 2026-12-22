@@ -20,6 +20,8 @@ A public page that cites [[Hidden Prototype]] and [[Private Diary]] in its prose
 and names Hidden Prototype, and its alias Shadow Model, in plain text as well.
 It also links to [[Successor Name]] and to [[Carrier Synonym]], an alias.
 
-Plain words naming private pages stay as written: Hidden Prototypes, HIDDEN PROTOTYPE, Hidden-Prototype-v2, Café Noir, AI, soundcheck, the tidewell and Tidewell.
+Plain words naming private pages stay as written: Hidden Prototypes, HIDDEN PROTOTYPE, Hidden-Prototype-v2, Café Noir, AI, soundcheck and Tidewell.
+
+The slug of a private page, tidewell, stays in the staged page and is masked in machine files.
 
 References to private pages go: [the prototype notes](Hidden%20Prototype.md), ![a diagram](Hidden%20Prototype.md), <urn:ngm:class:hidden-prototype>, ![[Private Diary]] and [[Tidewell]], while [[Tidewell Index]] stays a link.

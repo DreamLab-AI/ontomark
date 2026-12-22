@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: f7407a048e00330a6de652db306e2371dee36b6c
+verified_commit: 57db3663673302445ee5ae82dedbdbcc87c4cc52
 verified_paths: [crates/ontomark-ingest/src/certification.rs, crates/ontomark-ingest/src/accept.rs, crates/ontomark-ingest/src/judge.rs, crates/ontomark-ingest/src/coverage.rs, crates/ontomark-ingest/tests/certification.rs, crates/ontomark-ingest/tests/coverage.rs, crates/ontomark-cli/src/ground_cmd.rs, crates/ontomark-cli/tests/conformance.rs, crates/ontomark-compile/src/input/okf.rs, crates/ontomark-compile/src/ir/model.rs, crates/ontomark-compile/src/build/page_api.rs, crates/ontomark-compile/src/build/okf.rs, crates/ontomark-compile/src/build/mod.rs, crates/ontomark-compile/src/write/edit.rs, conformance/fixtures/estate-small.golden/MANIFEST, crates/ontomark-compile/src/build/attribution.rs, crates/ontomark-parse/src/certification.rs, crates/ontomark-cli/src/ingest_cmd.rs, crates/ontomark-compile/src/ir/projection.rs, crates/ontomark-ingest/src/lib.rs, crates/ontomark-compile/src/check/v3/stamps.rs, crates/ontomark-write/src/actor.rs]
 owner: jjohare
 review_trigger: the first `verified` stamp written with `keys`; a release that the visionGraph publisher pins; a second actor kind admitted as human; a page API consumer that cannot take the added `certification` field
@@ -370,3 +370,15 @@ Re-verified after these changes: the redactor reads as the public readers do (ma
 ## Re-verification — 2026-12-21 (own-origin addresses, unreadable pages, the bound of an IRI)
 
 Re-verified after the redaction and validation changes recorded in ADR-OM-014's note of this date. The certificate, the grounding rules and the contexts are unchanged. The `ontomark-compile` library (654), `adversarial_bundle` (18) and `non_public_pages_cli` (7) tests pass, and the property over 200,000 generated bodies. The re-verification records that the code matches the notes; it is not a ruling on their design, which the owner has not made.
+
+## Re-verification — 2026-12-22 (the private-name gate)
+
+Re-verified. The governed paths changed for the gate check described in ADR-OM-014 (note of 22 December 2026). Nothing this record decided depends on it.
+
+## Re-verification — 2026-12-22 (the private-name check, second round)
+
+Re-verified. The governed paths changed for ADR-OM-014 (second note of 22 December 2026). The golden markers gain `publishable`, and one hash list is corrected (note 11 of the golden's manifest). The keyed certification and the generated contexts are unchanged.
+
+## Re-verification — 2026-12-22 (a documentation comment)
+
+Re-verified. The only governed change since the previous verification is a documentation comment in `crates/ontomark-compile/src/ir/projection.rs`.

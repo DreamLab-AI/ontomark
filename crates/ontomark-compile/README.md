@@ -9,7 +9,7 @@ Loom and other readers can disable the classifier dependency:
 
 ```toml
 [dependencies]
-ontomark-compile = { version = "0.16.0", default-features = false }
+ontomark-compile = { version = "0.17.0", default-features = false }
 ```
 
 ## Vault layout

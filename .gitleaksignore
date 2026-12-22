@@ -14,3 +14,11 @@
 8551a2669dfedcb815a06731b31f1a22dfda9ee2:conformance/w3c/PINS:generic-api-key:14
 2bb20ec7e87a15a2b15ae3722a9f466dda30de1e:crates/ontomark-compile/src/input/secrets.rs:private-key:237
 2bb20ec7e87a15a2b15ae3722a9f466dda30de1e:crates/ontomark-compile/src/input/secrets.rs:github-pat:220
+# The allow list's `key` in documentation, tests and the synthetic adversarial vault
+# (22 December 2026): counting digits, and one invented value. No real corpus uses them.
+cc828e9b53ae4ee32645f6167bee3eb80549bb73:crates/ontomark-compile/tests/machine_scope.rs:generic-api-key:105
+cc828e9b53ae4ee32645f6167bee3eb80549bb73:crates/ontomark-cli/tests/non_public_pages_cli.rs:generic-api-key:278
+cc828e9b53ae4ee32645f6167bee3eb80549bb73:crates/ontomark-compile/src/check/allowed_names.rs:generic-api-key:13
+2ef570efd95bf32fcdc51054dcded39eb2868d66:crates/ontomark-cli/README.md:generic-api-key:240
+cc828e9b53ae4ee32645f6167bee3eb80549bb73:crates/ontomark-cli/tests/private_names_cli.rs:generic-api-key:104
+cc828e9b53ae4ee32645f6167bee3eb80549bb73:conformance/adversarial/vault/ontology/allowed-private-names.yaml:generic-api-key:4

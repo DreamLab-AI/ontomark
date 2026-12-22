@@ -1,7 +1,7 @@
 [package]
 name = "ontomark-compile"
 description = "Compile Markdown ontology vaults to RDF 1.1 Turtle, JSON-LD 1.1, SHACL, NGG1 graph tiers and page APIs under a versioned profile"
-version = "0.16.0"
+version = "0.17.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -72,6 +72,9 @@ aho-corasick = "1"
 # Cf, the bidirectional controls among them), as readers that normalise names
 # read them. The version `ontomark-ingest` already locks.
 unicode-general-category = "1.1"
+# Private names are compared in normalisation form NFKC. The version
+# `ontomark-ingest` already locks.
+unicode-normalization = { version = "0.1", default-features = false }
 
 [dev-dependencies]
 # Independent pre-migration backend oracle for shared-classifier parity tests.

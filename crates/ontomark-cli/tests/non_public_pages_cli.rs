@@ -50,6 +50,22 @@ fn ontomark(repo: &Path, args: &[&str]) -> Output {
         .expect("the ontomark binary runs")
 }
 
+/// Private names are shown on a local terminal only: run on a pseudo-terminal
+/// (util-linux `script`) without the variables that CI sets.
+fn on_a_terminal(repo: &Path, args: &[&str]) -> Output {
+    let quoted: Vec<String> = std::iter::once(env!("CARGO_BIN_EXE_ontomark").to_owned())
+        .chain(["--repo".to_owned(), repo.display().to_string()])
+        .chain(args.iter().map(|a| (*a).to_owned()))
+        .map(|a| format!("'{a}'"))
+        .collect();
+    Command::new("script")
+        .args(["-qec", &quoted.join(" "), "/dev/null"])
+        .env_remove("CI")
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .expect("util-linux `script`")
+}
+
 fn text(output: &Output) -> String {
     format!(
         "{}{}",
@@ -82,7 +98,7 @@ fn an_error_on_a_non_public_page_is_reported_without_its_name_and_does_not_stop_
     let json = ontomark(repo.path(), &["validate", "--json"]);
     assert!(!text(&json).contains("Quiet Lantern"), "{}", text(&json));
 
-    let named = ontomark(repo.path(), &["validate", "--show-private-names"]);
+    let named = on_a_terminal(repo.path(), &["validate", "--show-private-names"]);
     assert!(text(&named).contains("Quiet Lantern"), "{}", text(&named));
 
     let publication = ontomark(repo.path(), &["validate", "--publication"]);
@@ -127,7 +143,7 @@ fn an_unparseable_frontmatter_stops_everything_and_is_named_only_on_request() {
         );
         assert!(!out.contains("Quiet Lantern"), "{args:?}: {out}");
     }
-    let named = ontomark(repo.path(), &["validate", "--show-private-names"]);
+    let named = on_a_terminal(repo.path(), &["validate", "--show-private-names"]);
     assert!(text(&named).contains("Quiet Lantern"), "{}", text(&named));
 }
 
@@ -255,6 +271,11 @@ fn a_full_address_on_the_sites_own_origin_is_a_reference_once_the_profile_names_
              B [three](https://notes.example.org/notes/Open-Harbour), \
              [four](https://other.example.org/notes/Quiet-Lantern).",
         ),
+    );
+    // The address on another site names the page too: the corpus allows it.
+    write(
+        &repo.path().join("ontology/allowed-private-names.yaml"),
+        "version: 1\nkey: 0123456789abcdef0123456789abcdef\nallowed:\n  - { name: Quiet Lantern, page: 'urn:ngm:class:quiet-lantern', reason: a lamp, date: 2026-12-22 }\n",
     );
     let build = |publication: &str, out: &str| {
         let staged = repo.path().join(format!("{out}-staged"));
