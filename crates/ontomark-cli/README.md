@@ -115,8 +115,8 @@ nothing warns you.
 It knows a service by any of these, whatever the value, empty included: `CI`,
 `CONTINUOUS_INTEGRATION`, `BUILD_NUMBER`, `GITHUB_ACTIONS`, `GITLAB_CI`,
 `BUILDKITE`, `CIRCLECI`, `JENKINS_URL`, `TEAMCITY_VERSION`, `TF_BUILD`,
-`WOODPECKER`, and `ONTOMARK_CI`. AWS CodeBuild, Bamboo and plain Kubernetes jobs,
-for example, set none of the others. To see that a job is recognised, run
+`WOODPECKER`, and `ONTOMARK_CI`. A plain cron or Kubernetes job, for example, sets
+none of them by itself. To see that a job is recognised, run
 `ontomark validate --show-private-names` in it on a corpus without private pages:
 it must stop with `does not run in CI`.
 
@@ -234,9 +234,9 @@ A refused build exits `1` and writes nothing. `validate` warns at each line.
   In a script without spaces between words, a name inside other text counts.
 - **Last, the files.** `build` reads back every file it is about to publish, the
   pages for `--publish-out` included, and refuses (`PRIVATE_NAME_IN_OUTPUT`) on
-  a name that blocks and that the corpus does not allow. Two things
-  are let through: the slug of a public page (its own, or made from its title for
-  a link), and the slug or label the build makes from a public value that has the
+  a name that blocks and that the corpus does not allow. Two things are let
+  through: the slug of a public page (its own, or made from its title for a
+  link), and the slug or label the build makes from a public value that has the
   name in another letter case.
 
 Some names cannot block without stopping every build. They **warn**, with a
@@ -301,10 +301,10 @@ inflection, an abbreviation, a misspelling, a translation, look-alike letters, a
 name with other words between its words, or run together (`QuietLantern`), or
 split over two paragraphs or table cells, the name of a folder, or a description
 that names nothing. It does not block the two warnings above. It does not read
-images or other attachments, or their file names. It knows a deleted page only when `ontology/retired-pages.yaml`
-lists it, and it does not look in dot-folders such as `.trash/`. For a page
-without an IRI, an allow entry is bound to the path, so a new page at the same
-path inherits it.
+images or other attachments, or their file names. It knows a deleted page only
+when `ontology/retired-pages.yaml` lists it, and it does not look in dot-folders
+such as `.trash/`. For a page without an IRI, an allow entry is bound to the
+path, so a new page at the same path inherits it.
 
 **Builds that are not for publication.** Two options build in spite of the
 names, to look at the result on your own machine:
