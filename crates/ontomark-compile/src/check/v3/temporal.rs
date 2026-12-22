@@ -67,25 +67,11 @@ pub(crate) fn superseded_by(page: &Page) -> Vec<String> {
     page.frontmatter.strings("superseded-by")
 }
 
-/// A scheme, then something, with no whitespace, control character or Turtle
-/// delimiter anywhere: what can be written between `<` and `>` unescaped.
+/// Whether `s` is an absolute IRI, or a URL that [`crate::iri::encode_iri`]
+/// can make one by percent-encoding the characters the grammar forbids. What
+/// passes here is published (encoded); what fails is never written.
 pub(crate) fn is_iri(s: &str) -> bool {
-    let s = s.trim();
-    if s.chars()
-        .any(|c| c.is_whitespace() || c.is_control() || "<>\"{}|\\^`".contains(c))
-    {
-        return false;
-    }
-    s.split_once(':').is_some_and(|(scheme, rest)| {
-        !rest.is_empty()
-            && scheme
-                .chars()
-                .next()
-                .is_some_and(|c| c.is_ascii_alphabetic())
-            && scheme
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
-    })
+    crate::iri::is_encodable_iri(s)
 }
 
 /// Per-page temporal rules.
@@ -634,17 +620,25 @@ mod tests {
     }
 
     #[test]
-    fn an_iri_has_no_whitespace_or_turtle_delimiters() {
+    fn an_iri_is_valid_or_encodable_but_never_free_text() {
         use super::super::temporal::is_iri;
         assert!(is_iri("urn:visionflow:page:0a1b"));
         assert!(is_iri("https://x.example/a?b=c#d"));
+        // A pasted URL with forbidden characters is published percent-encoded.
+        for encodable in [
+            "https://x.example/<a>",
+            "https://papers.example.org/list?author[0]=17",
+            "https://x.example/a b",
+            "urn:a{b}",
+        ] {
+            assert!(is_iri(encodable), "{encodable:?}");
+        }
         for bad in [
             "urn:a b",
-            "https://x.example/<a>",
             "urn:a\tb",
-            "urn:a{b}",
             "no-scheme",
             "urn:",
+            "https://exa mple.org/",
         ] {
             assert!(!is_iri(bad), "{bad:?}");
         }

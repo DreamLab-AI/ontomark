@@ -59,6 +59,45 @@ pub struct Issue {
     pub code: String,
     /// One line a human can act on.
     pub message: String,
+    /// The page is not public (or is a journal). Output that may be read
+    /// beyond the page's authors names it only on request
+    /// ([`Issue::shown`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub non_public: bool,
+}
+
+/// What stands in for a non-public page's name in redacted output.
+pub const NON_PUBLIC_PAGE: &str = "(a non-public page)";
+
+impl Issue {
+    /// The issue as one line, naming a non-public page (`path` and
+    /// `message`, which may quote the page's name or content) only when
+    /// `show_private_names`; otherwise "a non-public page", its vault and the
+    /// code.
+    #[must_use]
+    pub fn shown(&self, vault: &str, show_private_names: bool) -> String {
+        if self.non_public && !show_private_names {
+            format!(
+                "[{}] {} {NON_PUBLIC_PAGE} in {vault}: run `ontomark validate --show-private-names` locally for the page",
+                self.severity.as_str(),
+                self.code
+            )
+        } else {
+            self.to_string()
+        }
+    }
+
+    /// This issue as redacted output carries it: a non-public page's path
+    /// and message replaced.
+    #[must_use]
+    pub fn redacted(&self) -> Self {
+        let mut out = self.clone();
+        if out.non_public {
+            out.path = NON_PUBLIC_PAGE.to_owned();
+            out.message = String::new();
+        }
+        out
+    }
 }
 
 impl fmt::Display for Issue {
@@ -123,7 +162,35 @@ pub struct Summary {
     pub issues: Vec<Issue>,
 }
 
+/// The validation summary as `api/validation-report.json` publishes it: how
+/// many pages are published and that the build met no error. It says
+/// nothing that depends on the pages that are not published: no total of
+/// pages or journals, no skipped file, no warning count (a warning can be
+/// about a private page, and `PRIVATE_NAME_IN_PUBLIC_TEXT` counts private
+/// names). The full [`Summary`] is `ontomark validate
+/// --json`'s, a local report.
+#[derive(Debug, Clone, Serialize)]
+pub struct PublishedSummary {
+    /// Pages the validated vault publishes.
+    pub public_pages: usize,
+    /// Errors: always zero in a published report, since an error refuses
+    /// the build.
+    pub errors: usize,
+    /// Always empty: detail stays local.
+    pub issues: Vec<Issue>,
+}
+
 impl Report {
+    /// What `api/validation-report.json` publishes of this report.
+    #[must_use]
+    pub fn published_summary(&self) -> PublishedSummary {
+        PublishedSummary {
+            public_pages: self.public_pages,
+            errors: self.errors().len(),
+            issues: Vec::new(),
+        }
+    }
+
     /// Findings that block the build.
     #[must_use]
     pub fn errors(&self) -> Vec<&Issue> {
@@ -188,7 +255,42 @@ impl Report {
             severity,
             code: code.to_owned(),
             message: message.into(),
+            non_public: false,
         });
+    }
+
+    /// Mark every issue on a page of `paths` (ids and vault-relative paths)
+    /// as on a non-public page.
+    pub fn mark_non_public(&mut self, paths: &std::collections::HashSet<String>) {
+        for issue in &mut self.issues {
+            if paths.contains(&issue.path) {
+                issue.non_public = true;
+            }
+        }
+    }
+
+    /// The errors on public pages, or on no page: the ones that stop a
+    /// publication. An error on a non-public page does not stop the public
+    /// pages from being published: the page is not published,
+    /// and nothing published is built from it. A frontmatter that does not
+    /// parse on a page that could be published stops the load (fail closed);
+    /// on a page in a place that is never published it is an error here
+    /// (`MALFORMED_JOURNAL`, `MALFORMED_HELD_BACK_PAGE`) that stops nothing.
+    #[must_use]
+    pub fn publication_errors(&self) -> Vec<&Issue> {
+        self.issues
+            .iter()
+            .filter(|i| i.severity == Severity::Error && !i.non_public)
+            .collect()
+    }
+
+    /// The report as output that may be read beyond the authors carries it:
+    /// every non-public page's path and message replaced.
+    #[must_use]
+    pub fn redacted(&self) -> Self {
+        let mut out = self.clone();
+        out.issues = self.issues.iter().map(Issue::redacted).collect();
+        out
     }
 }
 
@@ -219,6 +321,62 @@ fn residue() -> &'static ResiduePatterns {
 /// records: a journal is not an ontology page. These checks apply to every
 /// markdown file in the vault regardless, so they live here and both loops call
 /// them.
+/// `INVALID_IDENTITY_IRI`: an identifier the page owns is not a valid IRI as
+/// written. These are its `resource`, its `page_resource`, and, when it has no
+/// `resource`, the class IRI its `slug` forms with the vocabulary namespace;
+/// each is also checked in the published web form the profile maps it to.
+/// Every other IRI-valued field (`sources[].resource`, a `statements` value or
+/// `replaced-by`, a `supersedes` target) is a cited URL: it is percent-encoded
+/// by `iri::encode_iri`, and refused there only when it cannot be encoded.
+///
+/// An identifier is never rewritten: an encoded `resource` would be a
+/// different class, and every consumer that pinned the old one would lose it.
+/// So the page is refused, and the message offers the encoded spelling for
+/// the author to adopt deliberately.
+fn identity_iri_checks(
+    report: &mut Report,
+    path: &str,
+    page: &crate::input::page::Page,
+    record: &ClassRecord,
+    profile: &Profile,
+) {
+    let mut owned: Vec<(String, String)> = Vec::new();
+    for key in ["resource", "page_resource"] {
+        if let Some(value) = page.frontmatter.text(key).filter(|v| !v.trim().is_empty()) {
+            owned.push((format!("`{key}`"), value));
+        }
+    }
+    if !page.frontmatter.has("resource") && record.has_ontology && !record.iri.is_empty() {
+        owned.push((
+            "the class IRI its `slug` forms".to_owned(),
+            record.iri.clone(),
+        ));
+    }
+    for (field, value) in owned {
+        let why = crate::iri::identity_iri_error(&value).or_else(|| {
+            profile.iris.project(&value).and_then(|web| {
+                crate::iri::identity_iri_error(&web).map(|e| format!("its web form <{web}>: {e}"))
+            })
+        });
+        if let Some(why) = why {
+            let hint = crate::iri::encode_iri(&value)
+                .ok()
+                .filter(|encoded| *encoded != value)
+                .map(|encoded| format!("; if a new identifier is meant, it could be `{encoded}`"))
+                .unwrap_or_default();
+            report.push(
+                path,
+                Severity::Error,
+                "INVALID_IDENTITY_IRI",
+                format!(
+                    "{field} `{value}` is not a valid IRI ({why}); a page's own identifier \
+                     is never rewritten, so the build refuses it{hint}"
+                ),
+            );
+        }
+    }
+}
+
 fn page_level_checks(
     report: &mut Report,
     path: &str,
@@ -327,7 +485,16 @@ fn page_level_checks(
     // The frontmatter is published as well as the body, so a credential in a
     // `sources:` or `title:` value is the same defect (S1.2). The block opens
     // on file line 1, so its rendered line is the file line.
-    for finding in crate::input::secrets::scan(&page.frontmatter.render().unwrap_or_default()) {
+    let block = if page.unreadable_frontmatter {
+        // Nothing was parsed to render: scan the block as written.
+        crate::input::frontmatter::split(&page.source)
+            .yaml
+            .unwrap_or_default()
+            .to_owned()
+    } else {
+        page.frontmatter.render().unwrap_or_default()
+    };
+    for finding in crate::input::secrets::scan(&block) {
         report.push(
             path,
             Severity::Error,
@@ -346,6 +513,23 @@ fn page_level_checks(
     //
     // Both are refused by the build census; reporting them here keeps
     // `validate` and `build` in agreement (S1.3, S3.3).
+    if page.unreadable_frontmatter && !page.unterminated_frontmatter {
+        report.push(
+            path,
+            Severity::Error,
+            // The code says where, because redacted output shows only the code.
+            if page.rel_path.starts_with("journals") {
+                "MALFORMED_JOURNAL"
+            } else {
+                "MALFORMED_HELD_BACK_PAGE"
+            },
+            format!(
+                "{}: the frontmatter does not parse; the page is in a place that is never \
+                 published, so it stays private and the publication goes on",
+                page.rel_path.display()
+            ),
+        );
+    }
     if page.unterminated_frontmatter {
         report.push(
             path,
@@ -355,6 +539,20 @@ fn page_level_checks(
                 "{} opens a `---` frontmatter fence on line 1 and never closes it; \
                  the page would be read as private prose",
                 page.rel_path.display()
+            ),
+        );
+    }
+    if crate::check::v3::state::visibility_fields_disagree(page) {
+        report.push(
+            path,
+            Severity::Warning,
+            "VISIBILITY_CONFLICT",
+            format!(
+                "{} has `public: {}` but `visibility: {}`; a page is public only if no field \
+                 says otherwise, so it is read as private",
+                page.rel_path.display(),
+                page.frontmatter.text("public").unwrap_or_default(),
+                page.frontmatter.text("visibility").unwrap_or_default()
             ),
         );
     }
@@ -501,6 +699,7 @@ pub fn validate_with(
         }
 
         page_level_checks(&mut report, path, page, vocab, strict_keys);
+        identity_iri_checks(&mut report, path, page, record, profile);
         for (key, def) in &vocab.scalars {
             let Some(raw) = page.frontmatter.text(key) else {
                 continue;
@@ -733,6 +932,48 @@ pub fn validate_with(
         }
     }
 
+    // A public page's free text naming a private page: published as written,
+    // so the author is told (without the name: see `check::private_names`).
+    let mut all: Vec<&Vault> = vec![vault];
+    all.extend(siblings.vaults.iter().copied());
+    let links = crate::build::redact::PrivateLinks::new_with(&all, Some(vocab));
+    // A public page the redactor refuses is never published: the build
+    // refuses it (`REDACTION_REFUSED`), so validation does too.
+    for (path, refused) in links.refusals(&[vault], Some(vocab)) {
+        report.push(
+            &path,
+            Severity::Error,
+            "REDACTION_REFUSED",
+            refused.to_string(),
+        );
+    }
+    match crate::check::private_names::Matcher::new(
+        &links.private_names(crate::check::private_names::MIN_NAME_LEN),
+    ) {
+        Ok(matcher) => crate::check::private_names::report(
+            &mut report,
+            &crate::check::private_names::mentions(vault, &links, Some(vocab), &matcher),
+        ),
+        Err(e) => report.push(
+            "",
+            Severity::Warning,
+            crate::check::private_names::CODE,
+            format!("private page names could not be checked: {e}"),
+        ),
+    }
+
+    let mut non_public: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for page in &vault.pages {
+        if !crate::check::v3::state::is_published_in(page, vault.kind, Some(vocab)) {
+            non_public.insert(page.id.clone());
+            non_public.insert(page.rel_path.display().to_string());
+        }
+    }
+    for page in &vault.journals {
+        non_public.insert(page.id.clone());
+        non_public.insert(page.rel_path.display().to_string());
+    }
+    report.mark_non_public(&non_public);
     report
 }
 
@@ -1008,6 +1249,37 @@ scalars:
     }
 
     const GOOD: &str = "---\ntype: Class\npublic: true\nresource: urn:ngm:class:a\nstatus: stable\ndomain: infrastructure\ngenerated: { by: process:vault/1.0, at: 2026-09-22T00:00:00Z }\nverified: [{ by: human:npub1, at: 2026-09-22T00:00:00Z }]\n---\n";
+
+    #[test]
+    fn a_page_whose_publication_fields_disagree_warns_and_names_it() {
+        let page = |public: &str, visibility: &str| {
+            format!("---\ntype: Note\npublic: {public}\nvisibility: {visibility}\n---\n")
+        };
+        let conflicts = |public: &str, visibility: &str| -> Vec<String> {
+            run(
+                vec![("Split Page", &page(public, visibility))],
+                VaultKind::Working,
+            )
+            .issues
+            .iter()
+            .filter(|i| i.code == "VISIBILITY_CONFLICT")
+            .map(|i| {
+                assert_eq!(i.severity, Severity::Warning);
+                assert_eq!(i.path, "Split Page");
+                i.message.clone()
+            })
+            .collect()
+        };
+        for (public, visibility) in [("false", "public"), ("true", "private"), ("true", "shared")] {
+            let found = conflicts(public, visibility);
+            assert_eq!(found.len(), 1, "public: {public}, visibility: {visibility}");
+            assert!(found[0].contains("Split Page.md"), "{}", found[0]);
+            assert!(found[0].contains("private"), "{}", found[0]);
+        }
+        assert!(conflicts("true", "public").is_empty());
+        assert!(conflicts("false", "private").is_empty());
+        assert!(conflicts("false", "shared").is_empty());
+    }
 
     #[test]
     fn a_conformant_page_produces_no_errors() {

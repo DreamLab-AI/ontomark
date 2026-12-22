@@ -495,8 +495,8 @@ pub fn plan(
     migration: &dyn Migration,
     profile: &Profile,
 ) -> Result<Plan, MigrateError> {
-    let prepared = migration.prepare(repo_root)?;
-    let migration: &dyn Migration = prepared.as_deref().unwrap_or(migration);
+    // The layout is checked first: a repository whose layout is refused has
+    // nothing read from it on the migration's behalf.
     profile
         .layout
         .validate(repo_root)
@@ -507,6 +507,8 @@ pub fn plan(
             .root_of(repo_root, *kind)
             .map_err(|e| MigrateError::Input(e.to_string()))?;
     }
+    let prepared = migration.prepare(repo_root)?;
+    let migration: &dyn Migration = prepared.as_deref().unwrap_or(migration);
     // A plain vault has no vocabulary file and compiles under the generic one.
     let vocab_path = repo_root.join("ontology/vocabulary.yaml");
     let vocab = if vocab_path.is_file() {

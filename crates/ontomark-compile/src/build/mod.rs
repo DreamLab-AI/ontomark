@@ -16,6 +16,7 @@
 //! whole tree is replaced rather than written over.
 
 pub mod attribution;
+pub mod context_pins;
 pub mod generation;
 pub mod graph_tiers;
 pub mod indexes;
@@ -25,12 +26,13 @@ pub mod page_api;
 pub mod publish;
 pub mod records;
 pub mod redact;
+pub mod retired;
 pub mod turtle;
 pub mod webvowl;
 
 pub use generation::Scope;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
 use crate::input::page::{walk_pages, Page, Vault, VaultKind};
@@ -138,6 +140,11 @@ pub struct CertificateReport {
 /// What the build produced.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct Report {
+    /// SHA-256 over every source page the build read, private ones included,
+    /// and the vocabulary, path-ordered: what the published marker's
+    /// `content_digest` was up to release 0.16.0. For the operator's log
+    /// only; it is never written into the bundle.
+    pub source_digest: String,
     /// The generation stamp.
     pub generation: generation::Generation,
     /// Public OWL classes.
@@ -180,6 +187,10 @@ pub struct Report {
     /// What the machine scope added; `None` in a public build.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub machine: Option<MachineSummary>,
+    /// The whole input census, private and excluded files included. Local
+    /// only (`--stats`): `api/census.json` publishes
+    /// [`Census::published`](projection::Census::published).
+    pub census: projection::Census,
     /// The derivation certificate, when `--certificate-out` asked for one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub certificate: Option<CertificateReport>,
@@ -603,6 +614,26 @@ fn ensure_machine_scope(options: &Options, profile: &Profile) -> Result<(), Scop
     }
 }
 
+/// Say on standard error how many validation errors non-public pages of
+/// `kind` carry, by code, without naming any page: they do not stop the
+/// build.
+fn note_non_public_errors(report: &validate::Report, kind: VaultKind) {
+    let mut by_code: BTreeMap<&str, usize> = BTreeMap::new();
+    for issue in report.errors().into_iter().filter(|i| i.non_public) {
+        *by_code.entry(issue.code.as_str()).or_default() += 1;
+    }
+    if by_code.is_empty() {
+        return;
+    }
+    let total: usize = by_code.values().sum();
+    let codes: Vec<String> = by_code.iter().map(|(c, n)| format!("{c} {n}")).collect();
+    eprintln!(
+        "ontomark: {total} validation error(s) on non-public pages in {} do not stop publication ({}); run `ontomark validate --show-private-names` locally",
+        kind.role_name(),
+        codes.join(", ")
+    );
+}
+
 /// Run the whole build.
 ///
 /// # Errors
@@ -659,7 +690,14 @@ pub fn run_with(
         options.vault_root.display()
     );
     let walk = walk_pages(&options.vault_root, &excluded)?;
-    let census = projection::inspect_walk(&options.vault_root, &walk)?;
+    let census = projection::inspect_walk_under(
+        &options.vault_root,
+        &walk,
+        profile
+            .layout
+            .kind_of_at(&options.repo_root, &options.vault_root)?,
+        Some(vocab),
+    )?;
     let vault = Vault::load_with_walk(
         &options.vault_root,
         profile
@@ -670,9 +708,15 @@ pub fn run_with(
     let aliases = alias_map(&vault);
     // Vocabulary-version-3 rules (and certification by a human principal's
     // DID) read the roster; under version 2 it is not read.
+    //
+    // One roster, discovered once from the repository root: the Turtle
+    // attribution below reads the same file, so a vault that is not a direct
+    // child of the repository (a flat vault is the repository) cannot see a
+    // different roster at each site.
+    let discovered_roster = attribution::Roster::discover(&options.repo_root);
     let v3_roster = vocab
         .is_v3()
-        .then(|| attribution::Roster::discover(&options.repo_root))
+        .then(|| discovered_roster.clone())
         .filter(|r| !(r.is_empty() && r.principals().is_empty()));
     let raw = Corpus::build_with(&vault, vocab, v3_roster.as_ref());
 
@@ -688,23 +732,38 @@ pub fn run_with(
     // the reasoner entirely. (The census runs earlier still: it is the input
     // accounting every later step relies on.)
     //
-    // The machine bundle reads `working/` as well, and under the same census:
-    // a `public` flag that is not a boolean refuses the build there too. Its
-    // census is not published (`api/census.json` stays `knowledge/`'s), so the
-    // result is dropped once it has passed. Loaded once, here, so the digest
-    // lists each of its pages once.
-    let working = if machine {
+    // The machine bundle and `--vault all` read `working/` as well, and under
+    // the same census: a `public` flag that is not a boolean refuses the build
+    // there too. Loaded once, here, so the digest lists each of its pages once.
+    // Whenever `working/`'s public pages are published (`--scope machine`, or
+    // `--vault all` staging them), its census is taken under the working
+    // vault's own rule and added to the published one, so `api/census.json`
+    // counts exactly the pages the build publishes.
+    let working_census_root = if machine {
         // `ensure_machine_scope` has already refused a layout without one.
-        let root = profile
-            .layout
-            .root_of(&options.repo_root, VaultKind::Working)?;
-        let walk = walk_pages(&root, &excluded)?;
-        projection::inspect_walk(&root, &walk)?;
-        Some(Vault::load_with_walk(&root, VaultKind::Working, walk)?)
+        Some(
+            profile
+                .layout
+                .root_of(&options.repo_root, VaultKind::Working)?,
+        )
     } else if options.with_working_publish {
-        publish::sibling_vault(&options.repo_root, &profile.layout, VaultKind::Working)?
+        profile
+            .layout
+            .path_of(&options.repo_root, VaultKind::Working)
+            .filter(|root| root.is_dir())
     } else {
         None
+    };
+    let mut census = census;
+    let working = match working_census_root {
+        Some(root) => {
+            let walk = walk_pages(&root, &excluded)?;
+            let working_census =
+                projection::inspect_walk_under(&root, &walk, VaultKind::Working, Some(vocab))?;
+            census = census.merged(&working_census);
+            Some(Vault::load_with_walk(&root, VaultKind::Working, walk)?)
+        }
+        None => None,
     };
     let mut publish_vaults: Vec<&Vault> = vec![&vault];
     publish_vaults.extend(working.as_ref());
@@ -724,12 +783,22 @@ pub fn run_with(
     } else {
         None
     };
+    // Retired non-public pages stay private after they leave the corpus.
+    // A list that exists and cannot be read stops the build.
+    let retired_pages = retired::Retired::discover(&options.repo_root)?;
     let private_links = redact_links.then(|| {
         let mut all: Vec<&Vault> = vec![&vault];
         all.extend(working.as_ref());
         all.extend(other_vault.as_ref());
         redact::PrivateLinks::new_with(&all, Some(vocab))
+            .with_profile(profile)
+            .with_retired(&retired_pages)
     });
+    // Fail closed: a public page whose body the redactor cannot make safe is
+    // never published, and nothing is written.
+    if let Some(links) = &private_links {
+        refuse_unredactable(links, &publish_vaults, vocab)?;
+    }
     let staging =
         publish::stage_redacted_with(&publish_vaults, private_links.as_ref(), Some(vocab))?;
 
@@ -740,16 +809,23 @@ pub fn run_with(
         roster: v3_roster.as_ref(),
     };
     let report = validate::validate_with(profile, &vault, &raw, vocab, &v3_siblings);
+    // An error on a public page stops the build; one on a non-public page is
+    // counted and does not, and the build never names such a
+    // page: `ontomark validate --show-private-names` does, locally.
+    let blocking = report.publication_errors();
     anyhow::ensure!(
-        report.errors().is_empty(),
+        blocking.is_empty(),
         "validation rejected {} error(s); no bundle written. First: {}",
-        report.errors().len(),
-        report.errors()[0]
+        blocking.len(),
+        blocking[0]
     );
+    note_non_public_errors(&report, vault.kind);
 
     // `validate` pairs `vault.pages` with the corpus built from it by position,
-    // so `working/` is checked on its own, under its own role.
-    if machine {
+    // so `working/` is checked on its own, under its own role. Every build that
+    // publishes `working/`'s pages checks it (`--scope machine` and `--vault
+    // all`), so the build refuses exactly what `validate --vault all` refuses.
+    if machine || options.with_working_publish {
         if let Some(working) = &working {
             let working_siblings = validate::Siblings {
                 vaults: vec![&vault],
@@ -762,57 +838,79 @@ pub fn run_with(
                 vocab,
                 &working_siblings,
             );
+            let blocking = working_report.publication_errors();
             anyhow::ensure!(
-                working_report.errors().is_empty(),
+                blocking.is_empty(),
                 "validation rejected {} error(s) in working/; no bundle written. First: {}",
-                working_report.errors().len(),
-                working_report.errors()[0]
+                blocking.len(),
+                blocking[0]
             );
+            note_non_public_errors(&working_report, VaultKind::Working);
         }
     }
 
     let excluded = projection::excluded_identities_of(&vault);
     let mut merged: Option<Corpus> = None;
     let mut machine_summary = None;
-    let (corpus, prose_redactor) =
-        if let (true, Some(links), Some(working)) = (machine, &private_links, &working) {
-            let projected = projection::project_machine_attributed(
-                profile,
-                &vault,
-                working,
-                vocab,
-                &excluded,
-                links,
-                v3_roster.as_ref(),
-            )?;
-            merged = Some(projected.merged());
-            machine_summary = Some(MachineSummary {
-                working_records: projected.plain.len(),
-                yielded: projected.yielded,
-            });
-            (projected.knowledge, projected.redactor)
-        } else if let Some(links) = &private_links {
-            projection::project_vault_with_links_attributed(
-                profile,
-                &vault,
-                vocab,
-                &excluded,
-                links,
-                v3_roster.as_ref(),
-            )?
-        } else {
-            // Explicit compatibility mode retains the legacy projection bytes.
-            projection::project_with_redactor(profile, &raw, &excluded)?
-        };
+    // The explicit legacy mode (`--no-redact-private-links`) keeps the staged
+    // tree's legacy bytes, links included; the records every other artefact is
+    // built from are still cleaned by the one structural rule, resolved within
+    // the vault the build reads.
+    let legacy_links;
+    let record_links = match &private_links {
+        Some(links) => links,
+        None => {
+            legacy_links = redact::PrivateLinks::new_with(&[&vault], Some(vocab))
+                .with_profile(profile)
+                .with_retired(&retired_pages);
+            &legacy_links
+        }
+    };
+    if private_links.is_none() {
+        let mut checked: Vec<&Vault> = vec![&vault];
+        checked.extend(working.as_ref().filter(|_| machine));
+        refuse_unredactable(record_links, &checked, vocab)?;
+    }
+    let corpus = if let (true, Some(working)) = (machine, &working) {
+        let projected = projection::project_machine_attributed(
+            profile,
+            &vault,
+            working,
+            vocab,
+            &excluded,
+            record_links,
+            v3_roster.as_ref(),
+        )?;
+        merged = Some(projected.merged());
+        machine_summary = Some(MachineSummary {
+            working_records: projected.plain.len(),
+            yielded: projected.yielded,
+        });
+        census = census.with_yielded(projected.yielded);
+        projected.knowledge
+    } else {
+        projection::project_vault_with_links_attributed(
+            profile,
+            &vault,
+            vocab,
+            &excluded,
+            record_links,
+            v3_roster.as_ref(),
+        )?
+    };
+
+    // Every artefact below (Turtle, JSON-LD, page APIs, scaffold, prose and
+    // search indexes, OKF, graph tiers, the Markdown mirror) is built from
+    // `corpus`, whose pages `redact::PrivateLinks::clean_page` cleaned, and the
+    // staged `publish/` pages were rendered from the same function's output:
+    // one rule, one cleaned page, so no two artefacts differ in what they show
+    // of a sentence. Free text, a public page's aliases included, is published
+    // as written; the alias table lists public pages only (it is keyed by the
+    // public records' page ids).
 
     let structural = closure::compute(profile, &corpus);
     let backlinks = indexes::backlink_index(&corpus);
-    let roster = options
-        .vault_root
-        .parent()
-        .map(attribution::Roster::discover)
-        .unwrap_or_default();
-    let graph = turtle::build_graph_attributed(profile, &corpus, vocab, true, &roster);
+    let graph = turtle::build_graph_attributed(profile, &corpus, vocab, true, &discovered_roster);
     // ADR-2124: a definition over a transitive hierarchy is refused here,
     // before the reasoner runs, with the named `WHELK_RELEVANT_CAP` error —
     // never a hang. The error is returned unwrapped so the CLI can downcast it.
@@ -932,7 +1030,16 @@ pub fn run_with(
             staged.record_external(file.path.clone(), file.content.as_bytes());
         }
     }
-    staged.add("data/ontology.ttl", turtle::serialise(profile, &graph));
+    // Every Turtle file is parsed strictly before it is staged; one that fails
+    // refuses the build and nothing is written (`turtle::check_strict`).
+    let strict = |file: &str, text: String| -> Result<String, turtle::InvalidTurtle> {
+        turtle::check_strict(file, &text)?;
+        Ok(text)
+    };
+    staged.add(
+        "data/ontology.ttl",
+        strict("data/ontology.ttl", turtle::serialise(profile, &graph))?,
+    );
     // Vocabulary 3: closed statements go to their own file, never into the
     // ontology the reasoner reads (ADR-VG-010 §7). Always written under
     // version 3 (a prologue only when no page has one), so the file set does
@@ -940,15 +1047,21 @@ pub fn run_with(
     if vocab.is_v3() {
         staged.add(
             "data/history.ttl",
-            turtle::serialise(
-                profile,
-                &turtle::build_history_graph(profile, &corpus, vocab),
-            ),
+            strict(
+                "data/history.ttl",
+                turtle::serialise(
+                    profile,
+                    &turtle::build_history_graph(profile, &corpus, vocab),
+                ),
+            )?,
         );
     }
     staged.add(
         "data/ontology-inferred.ttl",
-        reason::inferred_turtle(profile, &reasoning, &generated),
+        strict(
+            "data/ontology-inferred.ttl",
+            reason::inferred_turtle(profile, &reasoning, &generated),
+        )?,
     );
 
     let scaffold = indexes::scaffold_index_with_aliases(
@@ -973,7 +1086,7 @@ pub fn run_with(
         listed,
         &structural,
         page_backlinks.as_ref().unwrap_or(&backlinks),
-        &roster,
+        &discovered_roster,
     );
     for doc in &documents {
         staged.add_for(
@@ -986,7 +1099,7 @@ pub fn run_with(
         listed,
         &structural,
         page_backlinks.as_ref().unwrap_or(&backlinks),
-        &roster,
+        &discovered_roster,
         vocab
             .is_v3()
             .then(|| crate::input::time::parse_utc_seconds(&generated))
@@ -1001,35 +1114,51 @@ pub fn run_with(
     }
     staged.add("api/v3/pages/_domain-index.json", to_indented(&v3_index)?);
     staged.add("api/pages/_domain-index.json", to_indented(&domain_index)?);
-    staged.add("api/census.json", to_indented(&census)?);
+    // Published: public counts only. The full census is
+    // in the build's local report (`--stats`).
+    staged.add("api/census.json", to_indented(&census.published())?);
     staged.add(
         "api/validation-report.json",
-        to_indented(&report.summary())?,
+        to_indented(&report.published_summary())?,
     );
     // Version 1 ships unchanged at /context/v1.jsonld and at the old site's
     // pinned /api/schema/context.jsonld (contract C3; the publish workflow
     // requires it): a versioned URL never changes its bytes.
     let context = okf::context(profile, vocab);
     let context_json = to_indented(&context)?;
-    staged.add("context/v1.jsonld", context_json.clone());
-    staged.add("api/schema/context.jsonld", context_json);
+    let mut contexts: Vec<(&str, String)> = vec![
+        ("context/v1.jsonld", context_json.clone()),
+        ("api/schema/context.jsonld", context_json),
+    ];
     // Version 2 (ADR-OM-012): the closed context of the page API. `ns/v2`
     // was a copy of v1 under a v2 name; it now serves v2 itself.
     let context_v2 = to_indented(&okf::context_v2(profile, vocab))?;
-    staged.add("context/v2.jsonld", context_v2.clone());
-    staged.add("ns/v2.jsonld", context_v2);
+    contexts.push(("context/v2.jsonld", context_v2.clone()));
+    contexts.push(("ns/v2.jsonld", context_v2));
 
     let context_v3 = to_indented(&okf::context_v3(profile, vocab))?;
-    staged.add("context/v3.jsonld", context_v3.clone());
-    staged.add("ns/v3.jsonld", context_v3);
+    contexts.push(("context/v3.jsonld", context_v3.clone()));
+    contexts.push(("ns/v3.jsonld", context_v3));
     // Vocabulary 3 adds the time and recall keys; the version 3 context a
     // version 2 vocabulary serves keeps its bytes (ADR-VG-010 §8). Version 4
     // of these keys sat under a placeholder namespace and is retired; version 5
     // maps them to memory-ontology's registered IRIs (ADR-OM-014, 2026-12-04).
     if vocab.is_v3() {
         let context_v5 = to_indented(&okf::context_v5(profile, vocab))?;
-        staged.add("context/v5.jsonld", context_v5.clone());
-        staged.add("ns/v5.jsonld", context_v5);
+        contexts.push(("context/v5.jsonld", context_v5.clone()));
+        contexts.push(("ns/v5.jsonld", context_v5));
+    }
+    // A versioned context URL never changes its bytes, and those bytes depend
+    // on the corpus's vocabulary, so the binding check is the corpus's own:
+    // `ontology/contexts.sha256`, compared before anything is written, and
+    // required once the vocabulary says `context_pins: required`.
+    context_pins::check(
+        &options.repo_root,
+        &contexts,
+        vocab.context_pins == Some(crate::input::vocabulary::ContextPins::Required),
+    )?;
+    for (path, text) in contexts {
+        staged.add(path, text);
     }
 
     // WebVOWL graph — the explorer's build input.
@@ -1079,30 +1208,20 @@ pub fn run_with(
             // Since the frontmatter migration the definition IS the body's
             // leading paragraph (definition_placement: leading-paragraph), so
             // prepend it only for a page whose body does not already open
-            // with it; otherwise every mirrored page states it twice.
+            // with it; otherwise every mirrored page states it twice. Both are
+            // the record's own: the cleaned page's, as every other artefact
+            // carries them.
             let definition = record.definition.trim();
             let prepend_definition =
                 !definition.is_empty() && !record.body.trim_start().starts_with(definition);
-            let (mut body_text, mut definition_text) = (record.body.clone(), definition.to_owned());
+            let (body_text, definition_text) = (record.body.clone(), definition.to_owned());
             if let (Some(links), Some(page)) = (
                 private_links.as_ref(),
                 pages_by_id.get(record.page_id.as_str()),
             ) {
-                // Rewrite the links in the author's text, then apply the same
-                // marker masking the projection applied to `record`.
+                // Counted for `--stats` only: the text is the record's.
                 let mut tally = redact::Tally::default();
-                body_text = prose_redactor.redact(&links.body(vault.kind, &page.body, &mut tally));
-                if prepend_definition {
-                    let raw_definition = page
-                        .frontmatter
-                        .text("definition")
-                        .filter(|d| !d.trim().is_empty())
-                        .unwrap_or_else(|| page.leading_paragraph());
-                    definition_text = prose_redactor
-                        .redact(&links.body(vault.kind, &raw_definition, &mut tally))
-                        .trim()
-                        .to_owned();
-                }
+                let _ = links.body(vault.kind, &page.body, &mut tally);
                 mirror_redaction.record(&tally);
             }
             if prepend_definition {
@@ -1189,7 +1308,28 @@ pub fn run_with(
                 .as_bytes(),
         )),
     ));
-    let content_digest = generation::content_digest_of_hashes(sources);
+    // The full-source digest stays in this build's report, which is printed
+    // to the build log and never published: it moves whenever any page moves,
+    // a private one included.
+    let vocabulary_entry = sources.last().cloned();
+    let source_digest = generation::content_digest_of_hashes(sources);
+    // The published marker's digest covers what the build publishes, and
+    // nothing else: every staged page's bytes, the staged
+    // index, and the vocabulary. A change to a page that is not public moves
+    // it only when it moves a published byte. An observer of the marker learns
+    // no more than an observer of the pages.
+    let mut published: Vec<(String, String)> = staging
+        .files
+        .iter()
+        .map(|f| {
+            (
+                f.path.clone(),
+                hex::encode(<sha2::Sha256 as sha2::Digest>::digest(f.content.as_bytes())),
+            )
+        })
+        .collect();
+    published.extend(vocabulary_entry);
+    let content_digest = generation::content_digest_of_hashes(published);
     // Pages alone do not fix the Turtle (the vocabulary and the emitter do
     // too), so the ontology carries its own digest — the tail of its
     // `owl:versionIRI` — recorded here beside the page digest (ADR-2128).
@@ -1230,6 +1370,7 @@ pub fn run_with(
     }
 
     Ok(Report {
+        source_digest,
         generation: root_marker,
         class_count,
         page_count,
@@ -1269,6 +1410,7 @@ pub fn run_with(
                 mirror: mirror_redaction,
             }),
         machine: machine_summary,
+        census: census.clone(),
         certificate,
     })
 }
@@ -1282,6 +1424,24 @@ pub fn read_artifact(out: &Path, name: &str) -> anyhow::Result<Value> {
     let text =
         std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
     Ok(serde_json::from_str(&text)?)
+}
+
+/// Refuse the build when any published page of `vaults` is one the redactor
+/// refuses (`REDACTION_REFUSED`), naming the first page and why, never a
+/// private page.
+fn refuse_unredactable(
+    links: &redact::PrivateLinks,
+    vaults: &[&Vault],
+    vocab: &Vocabulary,
+) -> anyhow::Result<()> {
+    let refused = links.refusals(vaults, Some(vocab));
+    if let Some((path, why)) = refused.first() {
+        anyhow::bail!(
+            "REDACTION_REFUSED: {} public page(s) hold a reference the redactor cannot remove safely; no bundle written. First: {path}: {why}",
+            refused.len()
+        );
+    }
+    Ok(())
 }
 
 #[cfg(test)]

@@ -150,7 +150,7 @@ fn obsidian_furniture_at_the_vault_root_is_not_corpus() {
 
     let out = scratch.path().join("out");
     let vocab = Vocabulary::load(repo.join("ontology/vocabulary.yaml")).expect("vocabulary");
-    build::run(&options(&repo, &out), &profile(), &vocab, &WhelkEl).expect("builds");
+    let report = build::run(&options(&repo, &out), &profile(), &vocab, &WhelkEl).expect("builds");
 
     let files = staged(&out);
     // Output contract: knowledge pages publish under `pages/`, with the id.
@@ -168,9 +168,11 @@ fn obsidian_furniture_at_the_vault_root_is_not_corpus() {
         );
     }
     // The census accounts for every file: the four furniture pages are
-    // `excluded_directory`, none is parsed, and the books balance.
+    // `excluded_directory`, none is parsed, and the books balance. The
+    // breakdown is the local report's; the published census has none.
+    assert_eq!(report.census.counts["excluded_directory"], 4);
     let c = census(&out);
-    assert_eq!(c["counts"]["excluded_directory"], 4, "{c}");
+    assert!(c.get("counts").is_none(), "{c}");
     assert_eq!(c["balanced"], true, "{c}");
 }
 
@@ -186,14 +188,17 @@ fn a_profile_layout_override_is_honoured_by_the_build() {
 
     // Built-in list: `scratch/` is an ordinary folder, so the page publishes.
     let out = scratch.path().join("default");
-    build::run(&options(&repo, &out), &profile(), &vocab, &WhelkEl).expect("builds");
+    let report = build::run(&options(&repo, &out), &profile(), &vocab, &WhelkEl).expect("builds");
     assert!(
         staged(&out).contains(&"pages/scratch/Fixture Scratch Page.md".to_owned()),
         "{:?}",
         staged(&out)
     );
-    let before = census(&out)["counts"]["excluded_directory"]
-        .as_u64()
+    let before = report
+        .census
+        .counts
+        .get("excluded_directory")
+        .copied()
         .unwrap_or(0);
 
     // The profile adds `scratch` to the excluded folders: same tree, the page
@@ -202,18 +207,13 @@ fn a_profile_layout_override_is_honoured_by_the_build() {
     assert_eq!(custom.layout.excluded, EXCLUDED_DIRS);
     custom.layout.excluded.push("scratch".to_owned());
     let out = scratch.path().join("custom");
-    build::run(&options(&repo, &out), &custom, &vocab, &WhelkEl).expect("builds");
+    let report = build::run(&options(&repo, &out), &custom, &vocab, &WhelkEl).expect("builds");
     let files = staged(&out);
     assert!(
         !files.iter().any(|f| f.contains("Fixture Scratch Page")),
         "{files:?}"
     );
-    assert_eq!(
-        census(&out)["counts"]["excluded_directory"],
-        before + 1,
-        "{}",
-        census(&out)
-    );
+    assert_eq!(report.census.counts["excluded_directory"], before + 1);
 }
 
 #[test]

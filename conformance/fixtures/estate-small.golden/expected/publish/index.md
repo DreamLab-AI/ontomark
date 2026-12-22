@@ -6,10 +6,8 @@ public: true
 published_count: 54
 by_vault:
   knowledge:
-    considered: 54
     published: 53
   working:
-    considered: 2
     published: 1
 ---
 
@@ -17,5 +15,5 @@ by_vault:
 
 54 page(s) carry `public: true` and are published here.
 
-- `knowledge/`: 53 of 54 page(s), under `/pages/`
-- `working/`: 1 of 2 page(s), under `/working/`
+- `knowledge/`: 53 page(s), under `/pages/`
+- `working/`: 1 page(s), under `/working/`

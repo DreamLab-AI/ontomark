@@ -1,0 +1,65 @@
+<https://narrativegoldmine.com/class/academic-conference>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>
+<https://narrativegoldmine.com/class/access-control>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>
+<https://narrativegoldmine.com/class/access-control>	<http://www.w3.org/2000/01/rdf-schema#label>	"Access Control"@en
+<https://narrativegoldmine.com/class/agent-communication-protocol>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>
+<https://narrativegoldmine.com/class/agent-communication-protocol>	<http://www.w3.org/2000/01/rdf-schema#label>	"Agent Communication Protocol"@en
+<https://narrativegoldmine.com/class/agent-to-agent-protocol>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>
+<https://narrativegoldmine.com/class/agent-to-agent-protocol>	<http://www.w3.org/2000/01/rdf-schema#label>	"Agent To Agent Protocol"@en
+<https://narrativegoldmine.com/class/ai-research-area>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>
+<https://narrativegoldmine.com/class/ai-research-area>	<http://www.w3.org/2000/01/rdf-schema#label>	"AI Research Area"@en
+<https://narrativegoldmine.com/class/animation-technique>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>
+<https://narrativegoldmine.com/class/animation-technique>	<http://www.w3.org/2000/01/rdf-schema#label>	"Animation Technique"@en
+<https://narrativegoldmine.com/class/asset-creation>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>
+<https://narrativegoldmine.com/class/bc-protocol-and-consensus>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>
+<https://narrativegoldmine.com/class/bc-protocol-and-consensus>	<http://www.w3.org/2000/01/rdf-schema#label>	"Bc Protocol And Consensus"@en
+<https://narrativegoldmine.com/class/computational-geometry>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>
+<https://narrativegoldmine.com/class/computer-graphics>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>
+<https://narrativegoldmine.com/class/computer-vision>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>
+<https://narrativegoldmine.com/class/content-creation>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>
+<https://narrativegoldmine.com/class/content-creation>	<http://www.w3.org/2000/01/rdf-schema#label>	"Content Creation"@en
+<https://narrativegoldmine.com/class/data-analytics>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>
+<https://narrativegoldmine.com/class/data-format-standard>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>
+<https://narrativegoldmine.com/class/decentralized-autonomous-organization>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>
+<https://narrativegoldmine.com/class/decentralized-exchange>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>
+<https://narrativegoldmine.com/class/decentralized-exchange>	<http://www.w3.org/2000/01/rdf-schema#label>	"Decentralized Exchange"@en
+<https://narrativegoldmine.com/class/digital-asset>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>
+<https://narrativegoldmine.com/class/distributed-training>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>
+<https://narrativegoldmine.com/class/distributed-training>	<http://www.w3.org/2000/01/rdf-schema#label>	"Distributed Training"@en
+<https://narrativegoldmine.com/class/game-engine>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>
+<https://narrativegoldmine.com/class/generative-ai>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>
+<https://narrativegoldmine.com/class/generative-model>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>
+<https://narrativegoldmine.com/class/generative-model>	<http://www.w3.org/2000/01/rdf-schema#label>	"Generative Model"@en
+<https://narrativegoldmine.com/class/graph-search>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>
+<https://narrativegoldmine.com/class/immersive-media>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>
+<https://narrativegoldmine.com/class/immersive-media>	<http://www.w3.org/2000/01/rdf-schema#label>	"Immersive Media"@en
+<https://narrativegoldmine.com/class/informed-search>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>
+<https://narrativegoldmine.com/class/infra-network-and-comms>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>
+<https://narrativegoldmine.com/class/infra-network-and-comms>	<http://www.w3.org/2000/01/rdf-schema#label>	"Infra Network And Comms"@en
+<https://narrativegoldmine.com/class/infra-software-engineering>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>
+<https://narrativegoldmine.com/class/infra-software-engineering>	<http://www.w3.org/2000/01/rdf-schema#label>	"Infra Software Engineering"@en
+<https://narrativegoldmine.com/class/interoperability-standard>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>
+<https://narrativegoldmine.com/class/interoperability-standard>	<http://www.w3.org/2000/01/rdf-schema#label>	"Interoperability Standard"@en
+<https://narrativegoldmine.com/class/lightning-network>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>
+<https://narrativegoldmine.com/class/neural-rendering>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>
+<https://narrativegoldmine.com/class/robo-perception>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>
+<https://narrativegoldmine.com/class/sc-content-and-assets>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>
+<https://narrativegoldmine.com/class/sc-display-and-rendering>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>
+<https://narrativegoldmine.com/class/sc-display-and-rendering>	<http://www.w3.org/2000/01/rdf-schema#label>	"Sc Display And Rendering"@en
+<https://narrativegoldmine.com/class/sc-interaction>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>
+<https://narrativegoldmine.com/class/sc-interaction>	<http://www.w3.org/2000/01/rdf-schema#label>	"Sc Interaction"@en
+<https://narrativegoldmine.com/class/sc-platform-and-environment>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>
+<https://narrativegoldmine.com/class/sc-platform-and-environment>	<http://www.w3.org/2000/01/rdf-schema#label>	"Sc Platform And Environment"@en
+<https://narrativegoldmine.com/class/sc-standards-and-interop>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>
+<https://narrativegoldmine.com/class/sc-standards-and-interop>	<http://www.w3.org/2000/01/rdf-schema#label>	"Sc Standards And Interop"@en
+<https://narrativegoldmine.com/class/scene-representation>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>
+<https://narrativegoldmine.com/class/scene-representation>	<http://www.w3.org/2000/01/rdf-schema#label>	"Scene Representation"@en
+<https://narrativegoldmine.com/class/search-algorithm>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>
+<https://narrativegoldmine.com/class/search-algorithm>	<http://www.w3.org/2000/01/rdf-schema#label>	"Search Algorithm"@en
+<https://narrativegoldmine.com/class/simultaneous-localisation-and-mapping>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>
+<https://narrativegoldmine.com/class/smart-contract>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>
+<https://narrativegoldmine.com/class/standards-body>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>
+<https://narrativegoldmine.com/class/standards-body>	<http://www.w3.org/2000/01/rdf-schema#label>	"Standards Body"@en
+<https://narrativegoldmine.com/class/telecommunications-infrastructure>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>
+<https://narrativegoldmine.com/class/telecommunications-infrastructure>	<http://www.w3.org/2000/01/rdf-schema#label>	"Telecommunications Infrastructure"@en
+<https://narrativegoldmine.com/class/telecommunications>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>
+<https://narrativegoldmine.com/class/transaction>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>

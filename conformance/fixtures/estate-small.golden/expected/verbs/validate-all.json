@@ -5279,10 +5279,11 @@
     },
     "issues": [
       {
-        "path": "Fixture Private Note",
+        "path": "(a non-public page)",
         "severity": "warning",
         "code": "MISSING_DOMAIN",
-        "message": "no domain"
+        "message": "",
+        "non_public": true
       },
       {
         "path": "Fixture Public Note",

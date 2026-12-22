@@ -381,7 +381,7 @@ impl Model {
                 .entry(fold(id.as_str()))
                 .or_default()
                 .push(id.clone());
-            let public = profile.is_public(doc);
+            let public = profile.is_public_at(&id, doc);
             let disposition = m.classify(profile, &id, doc, &mut pending, &mut claimants);
             m.documents.insert(
                 id.clone(),
@@ -537,7 +537,7 @@ impl Model {
             label: profile.label(&p.id, p.doc),
             aliases: profile.aliases(p.doc),
             lifecycle: lifecycle.clone(),
-            public: profile.is_public(p.doc),
+            public: profile.is_public_at(&p.id, p.doc),
             publication_url: profile.publication_url(&p.iri),
             statements: Vec::new(),
             unmapped: Vec::new(),

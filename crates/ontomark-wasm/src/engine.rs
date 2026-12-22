@@ -24,7 +24,7 @@ use oxrdf::{NamedNode, NamedOrBlankNode, Term, Triple};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as Json};
 
-use crate::profile::ProfileId;
+use crate::profile::{ProfileId, VaultKind};
 use crate::projection::{self, owl, Compiled};
 use crate::query::{self, DatasetSelection, WireTerm};
 use crate::reason::{Classification, Progress, Reasoner, ReasonerRun, WhelkEl};
@@ -55,6 +55,11 @@ pub enum Request {
         /// Profile to index under.
         #[serde(default)]
         profile: ProfileId,
+        /// What the host opened: `"knowledge"`, `"working"` or
+        /// `"repository"`. Absent means unknown, which fails closed (a page
+        /// is public only under both the knowledge and the working rule).
+        #[serde(default)]
+        vault: VaultKind,
         /// The vault's files.
         files: Vec<FileText>,
     },
@@ -89,6 +94,9 @@ pub enum Request {
         generation: u64,
         /// Profile.
         profile: ProfileId,
+        /// What the host opened; absent keeps the current vault kind.
+        #[serde(default)]
+        vault: Option<VaultKind>,
     },
     /// Entities, counts and diagnostics.
     Index {
@@ -217,6 +225,7 @@ struct Classified {
 pub struct Engine {
     generation: u64,
     profile: ProfileId,
+    vault: VaultKind,
     docs: BTreeMap<String, Document>,
     compiled: Option<Compiled>,
     reasoner: Box<dyn Reasoner>,
@@ -247,6 +256,7 @@ impl Engine {
         Self {
             generation: 0,
             profile: ProfileId::Generic,
+            vault: VaultKind::Unknown,
             docs: BTreeMap::new(),
             compiled: None,
             reasoner,
@@ -289,6 +299,7 @@ impl Engine {
             Request::Load {
                 generation,
                 profile,
+                vault,
                 files,
             } => {
                 self.docs = files
@@ -297,6 +308,7 @@ impl Engine {
                     .map(|f| (f.path, Document::parse(f.text)))
                     .collect();
                 self.profile = profile;
+                self.vault = vault;
                 self.generation = generation;
                 self.invalidate();
                 self.ok(json!({ "documents": self.docs.len() }))
@@ -329,7 +341,13 @@ impl Engine {
             Request::SetProfile {
                 generation,
                 profile,
-            } => self.mutate(generation, |e| e.profile = profile),
+                vault,
+            } => self.mutate(generation, |e| {
+                e.profile = profile;
+                if let Some(vault) = vault {
+                    e.vault = vault;
+                }
+            }),
             Request::Version => self.ok(json!({
                 "crate": "ontomark-wasm",
                 "version": env!("CARGO_PKG_VERSION"),
@@ -407,6 +425,11 @@ impl Engine {
         }
     }
 
+    /// The profile of the loaded vault kind (the host's, never inferred).
+    fn active_profile(&self) -> &'static crate::profile::Profile {
+        self.profile.profile_in(self.vault)
+    }
+
     fn invalidate(&mut self) {
         self.compiled = None;
         self.run = None;
@@ -420,7 +443,7 @@ impl Engine {
     /// entities (EXP-10).
     fn ensure_model(&mut self) {
         if self.model.is_none() {
-            let profile: &'static crate::profile::Profile = self.profile.profile();
+            let profile: &'static crate::profile::Profile = self.active_profile();
             let docs = self.docs.iter().map(|(p, d)| (DocId::new(p), d));
             self.model = Some(Model::build(profile, docs));
         }
@@ -469,7 +492,7 @@ impl Engine {
 
     fn compiled(&mut self) -> &Compiled {
         if self.compiled.is_none() {
-            self.compiled = Some(projection::compile(&self.docs, self.profile.profile()));
+            self.compiled = Some(projection::compile(&self.docs, self.active_profile()));
         }
         self.compiled
             .as_ref()
@@ -478,11 +501,12 @@ impl Engine {
 
     fn index(&mut self) -> Result<Json, WireError> {
         let profile = self.profile;
+        let vault = self.vault;
         let documents = self.docs.len();
         let reasoner = self.reasoner.info();
         let classification = self.classified.as_ref().map(|c| c.classification.clone());
         let c = self.compiled();
-        Ok(json!({
+        let mut reply = json!({
             "profile": profile,
             "keys": {
                 "type": profile.profile().type_key,
@@ -497,7 +521,13 @@ impl Engine {
             "diagnostics": c.diagnostics,
             "reasoner": reasoner,
             "classification": classification,
-        }))
+        });
+        // Only a host that named its vault is told it back, so the reply to a
+        // host that did not is byte for byte the one it always got.
+        if vault != VaultKind::Unknown {
+            reply["vault"] = json!(vault);
+        }
+        Ok(reply)
     }
 
     fn frontmatter(&self, path: &str) -> Result<Json, WireError> {
@@ -744,7 +774,7 @@ impl Engine {
             .model
             .as_ref()
             .unwrap_or_else(|| unreachable!("ensured just above"));
-        let profile: &'static crate::profile::Profile = self.profile.profile();
+        let profile: &'static crate::profile::Profile = self.active_profile();
         let ingest = Ingest::new(profile, model, options.unwrap_or_default());
         let request = ingest.plan(&DocId::new(path), doc).map_err(ingest_wire)?;
         Ok(json!({ "path": path, "digest": doc.digest().to_string(), "request": request }))
@@ -766,7 +796,7 @@ impl Engine {
             .model
             .as_ref()
             .unwrap_or_else(|| unreachable!("ensured just above"));
-        let profile: &'static crate::profile::Profile = self.profile.profile();
+        let profile: &'static crate::profile::Profile = self.active_profile();
         let ingest = Ingest::new(profile, model, options.unwrap_or_default());
         let candidates = ingest
             .accept(doc, request, responses)

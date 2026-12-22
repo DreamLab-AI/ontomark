@@ -270,13 +270,13 @@ fn the_canary_fires_without_redaction() {
             "the negative control must see {expected}: {found:#?}"
         );
     }
-    // The legacy mirror already masked a private *title* with `[private]`
-    // (the projection's marker redactor), which leaves broken `[[[private]]]`
-    // link syntax; it did not know aliases or `working/` titles. With
-    // redaction the same link reads as plain text.
+    // Legacy mode keeps the staged tree's bytes only. The records every other
+    // artefact (the mirror included) is built from are cleaned by the one
+    // structural rule in every mode since 21 December 2026: the masker that
+    // left broken `[[[private]]]` syntax there is gone.
     let mirror = read(&built.out.join("api/markdown/Fixture Link Probe.md"));
-    assert!(mirror.contains("[private]"), "{mirror}");
-    assert!(!mirror.contains("(private link)"), "{mirror}");
+    assert!(mirror.contains("(private link)"), "{mirror}");
+    assert!(!mirror.contains("[private]"), "{mirror}");
 }
 
 #[test]
@@ -345,15 +345,16 @@ fn machine_records_use_the_same_public_link_boundary_as_markdown() {
     std::fs::write(&page, text).expect("write definition probe");
     let on = build(vault.path(), true);
     let off = build(vault.path(), false);
-    // Safe machine prose uses the same link rewrite as the Markdown mirror;
-    // explicit compatibility mode keeps the legacy projection behaviour.
+    // Machine prose uses the same link rewrite as the Markdown mirror, and
+    // since 21 December 2026 so does explicit compatibility mode: it keeps the
+    // staged tree's legacy bytes, not a reference in a record.
     let legacy: serde_json::Value =
         serde_json::from_str(&read(&off.out.join("api/pages/fixture-link-probe.json")))
             .expect("legacy page JSON");
-    assert!(legacy["definition"]
-        .as_str()
-        .expect("definition")
-        .contains("Fixture Hidden Ancestor"));
+    assert_eq!(
+        legacy["definition"],
+        "Synthetic definition points to (private link)."
+    );
     let api: serde_json::Value =
         serde_json::from_str(&read(&on.out.join("api/pages/fixture-link-probe.json")))
             .expect("page JSON");

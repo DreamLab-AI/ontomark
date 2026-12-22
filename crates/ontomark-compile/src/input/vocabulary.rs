@@ -517,6 +517,22 @@ pub struct Vocabulary {
     /// Keys that are always legal: Obsidian's own plus the OKF block.
     #[serde(default = "default_reserved")]
     pub reserved: IndexSet<String>,
+    /// `context_pins: required`: the corpus has opted in to binding its
+    /// published JSON-LD contexts, so `ontomark build` refuses
+    /// (`CONTEXT_PINS_MISSING`) when `ontology/contexts.sha256` is absent or
+    /// pins nothing (`build::context_pins`). Absent: the pin file is compared
+    /// when it exists and not required. Never serialised when absent, so a
+    /// vocabulary without it keeps its content digest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_pins: Option<ContextPins>,
+}
+
+/// The one value `context_pins` takes; any other refuses the vocabulary.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ContextPins {
+    /// The pin file must exist and list at least one context.
+    Required,
 }
 
 fn default_reserved() -> IndexSet<String> {
@@ -592,6 +608,37 @@ impl Vocabulary {
     #[must_use]
     pub fn is_v3(&self) -> bool {
         self.version >= V3
+    }
+
+    /// Every word this vocabulary gives a meaning to as a frontmatter key or
+    /// a controlled value: type and working-type names, relation, scalar,
+    /// extension and reserved keys, enumerated scalar values, working-type
+    /// statuses, the three `visibility` values and the two booleans.
+    ///
+    /// The publication redactor never masks one of these, whatever any
+    /// page is titled: `visibility: public` must stay `public`.
+    #[must_use]
+    pub fn controlled_terms(&self) -> std::collections::HashSet<String> {
+        let mut terms: std::collections::HashSet<String> = std::collections::HashSet::new();
+        terms.extend(self.types.keys().cloned());
+        terms.extend(self.working_types.iter().cloned());
+        terms.extend(self.relations.keys().cloned());
+        terms.extend(self.super_properties.keys().cloned());
+        terms.extend(self.reserved.iter().cloned());
+        for (key, def) in self.scalars.iter().chain(&self.working_extensions) {
+            terms.insert(key.clone());
+            terms.extend(def.r#enum.iter().cloned());
+        }
+        for def in self.working_type_defs.values() {
+            terms.extend(def.status.iter().cloned());
+        }
+        terms.extend(
+            crate::check::v3::state::VISIBILITIES
+                .iter()
+                .map(|v| (*v).to_owned()),
+        );
+        terms.extend(["true".to_owned(), "false".to_owned()]);
+        terms
     }
 
     /// `true` when this deployment has a store that holds `visibility:

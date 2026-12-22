@@ -30,6 +30,38 @@ and a request that names a stale generation is refused rather than answered
 from the wrong index; patches are proposed against the generation they were
 computed on.
 
+### Say which vault you opened
+
+The estate has two vaults, `knowledge/` and `working/`, each its own Obsidian
+vault; the host may open either alone or the repository root that holds both.
+A path such as `Note.md` does not say which, and the two are judged by
+different publication rules (a knowledge page needs `public: true`; a working
+page needs `visibility: public`). The engine therefore **never infers the
+vault from a path**; the host supplies it on `load` (and may change it on
+`set_profile`) as `vault`:
+
+```json
+{"kind": "load", "generation": 1, "profile": "estate", "vault": "working", "files": []}
+```
+
+| `vault` | What the host opened | A page is public when |
+|---|---|---|
+| `"knowledge"` | the knowledge vault | `public: true` (and any `visibility` is `public`), at a publishable path |
+| `"working"` | the working vault | `visibility: public` is stated (and any `public` is `true`) |
+| `"repository"` | the repository root | the first path segment is `knowledge` or `working` and the page is public under that vault's rule at its path inside it; any other page is never public |
+| absent or `"unknown"` | the host did not say (every older host) | public under **both** rules: `public: true` **and** `visibility: public` |
+
+An older host that sends no `vault` keeps working, but under the stricter
+reading: a page that only says `public: true` is not public until the host says
+the vault is a knowledge vault. A `set_profile` without `vault` keeps the
+current one; once the host has named a vault, `index` reports it as `vault`. A leading `/` or `./` makes
+no difference to a path; `..` and dot-folders never publish. Publication is
+judged under the compiler's two YAML readings: the engine's reader and
+`serde_norway`'s must both say public. In Rust,
+`ProfileId::profile_in(VaultKind)` is the new entry point and
+`ProfileId::profile()` is `profile_in(VaultKind::Unknown)`; `Request::Load`
+gains a `vault` field.
+
 ### Excluding furniture is the host's job
 
 A plain Obsidian vault carries folders that are not notes — `templates/`

@@ -169,8 +169,14 @@ pub trait Profile {
     fn label(&self, id: &DocId, doc: &Document) -> String;
     /// The page's aliases.
     fn aliases(&self, doc: &Document) -> Vec<String>;
-    /// Whether the page is public.
+    /// Whether the page is public, judged by its frontmatter alone.
     fn is_public(&self, doc: &Document) -> bool;
+    /// Whether the page at `id` is public: [`Self::is_public`] and anything
+    /// the page's path decides (a held-back folder). The model calls this; the
+    /// default defers to [`Self::is_public`].
+    fn is_public_at(&self, _id: &DocId, doc: &Document) -> bool {
+        self.is_public(doc)
+    }
     /// The page's lifecycle status.
     fn lifecycle(&self, doc: &Document) -> Lifecycle;
     /// The declared lifecycle state, when `status` names one.
@@ -318,6 +324,26 @@ pub struct ProfileSpec {
     /// Accept `"true"`/`"false"` strings as booleans for `public_key`.
     #[serde(default)]
     pub lenient_booleans: bool,
+    /// Header holding a visibility word, when the corpus has one (the estate's
+    /// `visibility`). When the page carries it, anything but the text `public`
+    /// makes the page private, whatever `public_key` says: a page is public
+    /// only if no field says otherwise (ontomark-compile's
+    /// `check::v3::state::is_public_in`, the estate's one rule). `None`: the
+    /// profile reads `public_key` alone.
+    #[serde(default)]
+    pub visibility_key: Option<String>,
+    /// The vault this profile reads requires `visibility_key` to be stated as
+    /// `public` before a page is public, `public_key` alone not being enough:
+    /// the estate's working vault under vocabulary 3 (ruling B9). A
+    /// `public_key` the page also carries must still say true. `false`: the
+    /// profile reads `public_key`, as for a knowledge vault.
+    #[serde(default)]
+    pub visibility_required: bool,
+    /// Folder names whose pages are never public, at any depth of the page's
+    /// path (the estate's `_misc` and `misc`). Read by
+    /// [`Profile::is_public_at`], which knows the page's path.
+    #[serde(default)]
+    pub held_back_dirs: Vec<String>,
     /// Header holding lifecycle status.
     #[serde(default = "d_status")]
     pub lifecycle_key: String,
@@ -395,6 +421,21 @@ pub struct DeclarativeProfile {
 }
 
 impl DeclarativeProfile {
+    /// The estate's rule over the page's `public` and `visibility` fields
+    /// as this profile reads them, under **both** YAML readings (this
+    /// crate's and `serde_norway`'s, as the compiler does): public only when
+    /// both say public. `visibility_required` (a version 3 working vault)
+    /// makes `visibility: public` the field that publishes.
+    fn publication(&self, doc: &Document) -> bool {
+        ontomark_parse::agreement::is_public(
+            doc,
+            &self.spec.public_key,
+            self.spec.visibility_key.as_deref(),
+            self.spec.lenient_booleans,
+            self.spec.visibility_required,
+        )
+    }
+
     /// Compile and validate `spec`.
     ///
     /// # Errors
@@ -500,6 +541,11 @@ impl DeclarativeProfile {
             aliases_key: d_aliases(),
             public_key: d_public(),
             lenient_booleans: false,
+            // A plain vault's notes may carry `visibility` too; one that says
+            // anything but `public` keeps the note private, as in every build.
+            visibility_key: Some("visibility".into()),
+            visibility_required: false,
+            held_back_dirs: Vec::new(),
             lifecycle_key: d_status(),
             lifecycle: Vec::new(),
             predicates: IndexMap::new(),
@@ -601,14 +647,30 @@ impl Profile for DeclarativeProfile {
             .unwrap_or_default()
     }
 
+    /// The estate's one rule (`ontomark_parse::visibility::is_public`, which
+    /// the compiler and the WASM engine call too), read through this
+    /// profile's keys and under the compiler's two YAML readings
+    /// (`ontomark_parse::agreement`): `public_key` is the `public` field
+    /// (under `lenient_booleans` the strings `true` and `false` read as
+    /// booleans), `visibility_key` the `visibility` field, and
+    /// `visibility_required` (a version 3 working vault) makes `visibility:
+    /// public` the field that publishes.
     fn is_public(&self, doc: &Document) -> bool {
-        match doc.value(&self.spec.public_key) {
-            Some(Value::Bool(b)) => *b,
-            Some(Value::String(s)) if self.spec.lenient_booleans => {
-                s.trim().eq_ignore_ascii_case("true")
-            }
-            _ => false,
-        }
+        self.publication(doc)
+    }
+
+    /// [`Self::is_public`] at a path: `ontomark_parse::visibility::publishable_path`
+    /// with this profile's `held_back_dirs`, and the same two-reading rule.
+    fn is_public_at(&self, id: &DocId, doc: &Document) -> bool {
+        ontomark_parse::agreement::is_published(
+            id.as_str(),
+            &self.spec.held_back_dirs,
+            doc,
+            &self.spec.public_key,
+            self.spec.visibility_key.as_deref(),
+            self.spec.lenient_booleans,
+            self.spec.visibility_required,
+        )
     }
 
     fn lifecycle(&self, doc: &Document) -> Lifecycle {

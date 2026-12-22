@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use serde_json::{json, Map, Value};
 
 use crate::build::indexes::{inherited_to_json, refs_to_json};
+use crate::input::slug::target_slug;
 use crate::ir::closure::Closure;
 use crate::ir::model::{ClassRecord, Corpus, RELATION_KEYS};
 
@@ -163,6 +164,8 @@ pub fn build_attributed(
         .map(|r| (r.slug.as_str(), r.title.as_str()))
         .collect();
 
+    let alias_pages = alias_targets(corpus);
+
     let mut domain_index: Map<String, Value> = Map::new();
     let mut documents = Vec::with_capacity(public.len());
 
@@ -271,13 +274,7 @@ pub fn build_attributed(
 
         entry.insert(
             "wikilinks".into(),
-            Value::Array(
-                record
-                    .links
-                    .iter()
-                    .map(|r| json!({ "slug": r.slug(), "label": r.label }))
-                    .collect(),
-            ),
+            Value::Array(wikilink_entries(record, &alias_pages)),
         );
         entry.insert(
             "backlinks".into(),
@@ -305,6 +302,70 @@ pub fn build_attributed(
     }
 
     (documents, Value::Object(domain_index))
+}
+
+/// Each alias's page: the slug a link to the alias is keyed on (the
+/// slug-verbatim rule of [`ClassRecord::links`]) to the publish slug of the
+/// **public** page that declares it. The first declaring page wins, as in the
+/// name index the typed relations resolve through, and a page's own slug is
+/// never an alias. An alias of a page that is not public is left out, so a
+/// link to it keeps the slug it was written with and nothing here names the
+/// private page.
+fn alias_targets(corpus: &Corpus) -> HashMap<String, String> {
+    let own: std::collections::HashSet<&str> =
+        corpus.records.iter().map(|r| r.slug.as_str()).collect();
+    let mut claimed: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut out = HashMap::new();
+    for record in &corpus.records {
+        for alias in &record.aliases {
+            let key = target_slug(alias);
+            if own.contains(key.as_str()) || !claimed.insert(key.clone()) {
+                continue;
+            }
+            if record.public {
+                out.insert(key, record.slug.clone());
+            }
+        }
+    }
+    out
+}
+
+/// A page's `wikilinks`: the slug of the page each link resolves to. A link to
+/// an alias lists the page that declares it, and a page linking both the alias
+/// and the page's own name lists it once. A link that resolves to no page
+/// keeps the slug it was written with, as before.
+fn wikilink_entries(record: &ClassRecord, alias_pages: &HashMap<String, String>) -> Vec<Value> {
+    let mut seen_resolved: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let resolved: Vec<(String, &str, bool)> = record
+        .links
+        .iter()
+        .map(|r| {
+            let slug = r.slug();
+            alias_pages.get(&slug).map_or_else(
+                || (slug, r.label.as_str(), false),
+                |page| (page.clone(), r.label.as_str(), true),
+            )
+        })
+        .collect();
+    for (slug, _, via_alias) in &resolved {
+        if *via_alias {
+            seen_resolved.insert(slug.clone());
+        }
+    }
+    let mut listed: std::collections::HashSet<String> = std::collections::HashSet::new();
+    resolved
+        .into_iter()
+        .filter(|(slug, _, via_alias)| {
+            // Only a slug an alias resolved to is de-duplicated; two identical
+            // plain links keep their existing behaviour.
+            if *via_alias || seen_resolved.contains(slug) {
+                listed.insert(slug.clone())
+            } else {
+                true
+            }
+        })
+        .map(|(slug, label, _)| json!({ "slug": slug, "label": label }))
+        .collect()
 }
 
 #[cfg(test)]
@@ -336,6 +397,7 @@ mod tests {
             instance_of: Vec::new(),
             relations: IndexMap::new(),
             links: Vec::new(),
+            aliases: Vec::new(),
             body: String::new(),
             has_ontology: true,
             defines_as: Vec::new(),

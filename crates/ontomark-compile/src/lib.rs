@@ -62,6 +62,7 @@ pub mod certificate;
 pub mod check;
 pub mod input;
 pub mod ir;
+pub mod iri;
 pub mod json;
 pub mod jsonld;
 pub mod migrate;

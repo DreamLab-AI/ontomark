@@ -36,7 +36,7 @@ counts as `review_binding`, plus explicit source attestations. The typed reader
 preserves missing legacy metadata as unknown. Counts describe the original source,
 not the bytes of a redacted public projection. They do not mean every page field was
 reviewed: consult each stamp's scope. Public projection still excludes private pages
-and redacts private material; it never exports whole source content as a digest input.
+and removes references to them (not names written as plain words); it never exports whole source content as a digest input.
 
 The legacy `certification` block describes historical ingest protection. Current,
 stale and unbound human stamps all retain that protection. Malformed scopes cannot

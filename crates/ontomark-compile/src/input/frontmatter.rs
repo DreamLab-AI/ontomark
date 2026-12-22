@@ -190,6 +190,62 @@ impl Frontmatter {
         }
     }
 
+    /// What can still be read of a frontmatter block that does not parse:
+    /// each top-level key read on its own, and, for the keys that name a
+    /// page (`title`, `aliases`, `slug`, `resource`, `page_resource`), the
+    /// words of a value that does not parse even then. Never a `public` or
+    /// `visibility` key: nothing read this way can publish a page.
+    ///
+    /// For pages in a place that is never published, so that a link to one
+    /// by its title or alias is still known to be a link to a private page.
+    #[must_use]
+    pub fn recover(raw: &str) -> Self {
+        const NAMING: &[&str] = &["title", "aliases", "slug", "resource", "page_resource"];
+        let mut chunks: Vec<String> = Vec::new();
+        for line in raw.lines() {
+            let starts_key = line
+                .split_once(':')
+                .is_some_and(|(k, _)| !k.is_empty() && !k.starts_with([' ', '\t', '-', '#']));
+            match chunks.last_mut() {
+                Some(chunk) if !starts_key => {
+                    chunk.push('\n');
+                    chunk.push_str(line);
+                }
+                _ => chunks.push(line.to_owned()),
+            }
+        }
+        let mut out = Self::default();
+        for chunk in &chunks {
+            let Some((key, value)) = chunk.split_once(':') else {
+                continue;
+            };
+            let key = key.trim().trim_matches(['"', '\'']);
+            if matches!(key, "public" | "visibility") || out.has(key) {
+                continue;
+            }
+            if let Some(value) = Self::parse(chunk).ok().and_then(|fm| fm.get(key).cloned()) {
+                out.set(key, value);
+            } else if NAMING.contains(&key) {
+                let words: Vec<Yaml> = value
+                    .split(['\n', ',', '[', ']', '"', '\''])
+                    .map(|w| w.trim().trim_start_matches("- ").trim())
+                    .filter(|w| !w.is_empty())
+                    .map(|w| Yaml::String(w.to_owned()))
+                    .collect();
+                // Every word is a name the page may be linked by.
+                if key != "aliases" {
+                    if let Some(first) = words.first() {
+                        out.set(key, first.clone());
+                    }
+                }
+                if key == "aliases" || words.len() > 1 {
+                    out.set("aliases", Yaml::Sequence(words));
+                }
+            }
+        }
+        out
+    }
+
     /// Render back to a `---`-fenced block, or the empty string when there are
     /// no keys.
     ///

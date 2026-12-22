@@ -1,0 +1,7 @@
+oo-scope/1
+selector	rdfs-certificate
+semantics_version	rdfs-certificate/1
+default_graph	true
+complete	true
+graph	*
+generation	visionGraph@unknown

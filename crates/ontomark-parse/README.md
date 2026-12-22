@@ -71,6 +71,10 @@ that slices the source uses the byte pair; neither has to convert.
 
 - `serde` (off by default): `Serialize`/`Deserialize` on the public document
   types, used by the wasm engine's wire protocol.
+- `second-reading` (off by default): the `agreement` module, the estate's
+  publication rule under this crate's YAML reading and `serde_norway`'s, public
+  only when both agree, as the compiler decides it. Used by `ontomark-model` and
+  `ontomark-wasm`; `serde_norway` builds for `wasm32-unknown-unknown`.
 
 Builds for native and `wasm32-unknown-unknown`; no I/O, no allocation beyond
 the document itself.

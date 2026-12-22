@@ -1413,6 +1413,50 @@ fn format_float(v: f64) -> String {
     }
 }
 
+/// A Turtle file the build emitted that a strict parser refuses.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InvalidTurtle {
+    /// The artefact, e.g. `data/ontology.ttl`.
+    pub file: String,
+    /// The parser's reason, with its position.
+    pub error: String,
+}
+
+impl std::fmt::Display for InvalidTurtle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "TURTLE_INVALID: {} does not parse as Turtle ({}); no bundle written",
+            self.file, self.error
+        )
+    }
+}
+
+impl std::error::Error for InvalidTurtle {}
+
+/// Parse `text` with `oxttl`'s strict Turtle parser (IRIs and language tags
+/// validated, nothing lenient) and refuse it on the first error.
+///
+/// The build calls this on every Turtle file it emits, before anything is
+/// written, so "the Turtle is always valid" is a check the build enforces,
+/// not a property of the emitter it asserts. Every IRI that reaches the
+/// Turtle is meant to be valid already (a page's own identifier by
+/// `INVALID_IDENTITY_IRI` in `validate`, a cited URL by `iri::encode_iri`);
+/// this catches whatever no rule anticipated, such as a vocabulary's own
+/// `tail_iris`.
+///
+/// # Errors
+/// [`InvalidTurtle`] naming `file` and the parser's error.
+pub fn check_strict(file: &str, text: &str) -> Result<(), InvalidTurtle> {
+    for triple in oxttl::TurtleParser::new().for_slice(text.as_bytes()) {
+        triple.map_err(|e| InvalidTurtle {
+            file: file.to_owned(),
+            error: e.to_string(),
+        })?;
+    }
+    Ok(())
+}
+
 /// Serialise the graph as Turtle.
 ///
 /// Output is deterministic: prefixes in a fixed order, then subjects, their
@@ -1637,6 +1681,7 @@ relations:
             instance_of: Vec::new(),
             relations: IndexMap::new(),
             links: Vec::new(),
+            aliases: Vec::new(),
             body: String::new(),
             has_ontology: true,
             defines_as: Vec::new(),

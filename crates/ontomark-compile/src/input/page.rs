@@ -45,7 +45,7 @@ use ontomark_parse::Fence;
 /// saw a `_misc` page, `vault find` could not retrieve one, and `vault
 /// migrate` left them unconverted — a publication decision silently became an
 /// existence decision.
-pub const UNPUBLISHED_DIRS: &[&str] = &["_misc"];
+pub const UNPUBLISHED_DIRS: &[&str] = ontomark_parse::visibility::UNPUBLISHED_DIRS;
 
 /// Top-level vault folders that are **not pages**: Obsidian furniture a flat
 /// vault carries at its root. `templates/` and `bases/` hold editor scaffolding,
@@ -56,7 +56,7 @@ pub const UNPUBLISHED_DIRS: &[&str] = &["_misc"];
 /// This is the built-in list; a profile overrides it through
 /// `layout.excluded` ([`crate::profile::Layout`]). Dot-folders (`.obsidian/`,
 /// `.trash/`) are skipped as [`SkipReason::HiddenDirectory`] regardless.
-pub const EXCLUDED_DIRS: &[&str] = &["templates", "bases", "assets", "journals"];
+pub const EXCLUDED_DIRS: &[&str] = ontomark_parse::visibility::EXCLUDED_DIRS;
 
 /// The OKF type a `journals/` page carries. Declared in
 /// `vocabulary.working_types`.
@@ -186,6 +186,12 @@ pub struct Page {
     /// The file opened a `---` fence and never closed it (S3.3). The page is
     /// loaded as prose so `validate` can report it; the build census refuses it.
     pub unterminated_frontmatter: bool,
+    /// The page's metadata cannot be read (its frontmatter does not parse, is
+    /// never closed, or the file is not UTF-8) and the page is in a place
+    /// that is never published whatever its frontmatter says
+    /// (`Page::parse_held`). [`Page::frontmatter`] holds what
+    /// [`Frontmatter::recover`] could read; the page is private.
+    pub unreadable_frontmatter: bool,
     /// Lowercase hex SHA-256 of the source bytes as read, so the build's
     /// `content_digest` is computed from what was parsed rather than from a
     /// second read of the file (S2.2).
@@ -223,8 +229,60 @@ impl Page {
             body: split.body.to_owned(),
             body_line: split.body_line,
             unterminated_frontmatter: split.unterminated,
+            unreadable_frontmatter: false,
             source: text.to_owned(),
             source_sha256: hex::encode(<sha2::Sha256 as sha2::Digest>::digest(text.as_bytes())),
+        })
+    }
+
+    /// [`Page::parse`] for a file as the vault load reads it, refusing only
+    /// what could change what is published.
+    ///
+    /// A page whose metadata cannot be read has an unknown visibility, so in
+    /// a publishable place it is an error (fail closed). In a place that is
+    /// never published ([`never_published`]: the journals and the held-back
+    /// folders) nothing its frontmatter could say would publish it: it is
+    /// loaded as a private page, with the names that can still be read, so
+    /// links to it stay links to a private page, and `validate` reports it.
+    ///
+    /// # Errors
+    /// As [`Page::parse`], and [`VaultError::Io`] for a file that is not
+    /// UTF-8, for a page in a publishable place.
+    fn parse_held(path: &Path, rel_path: PathBuf, id: String, bytes: &[u8]) -> Result<Self> {
+        let text = std::str::from_utf8(bytes);
+        if !never_published(&rel_path) {
+            let text = text.map_err(|e| {
+                VaultError::io(
+                    path,
+                    std::io::Error::new(std::io::ErrorKind::InvalidData, e),
+                )
+            })?;
+            return Self::parse(path, rel_path, id, text);
+        }
+        let lossy = String::from_utf8_lossy(bytes);
+        let parsed = Self::parse(path, &rel_path, id.as_str(), &lossy);
+        if let (Ok(_), Ok(page)) = (text, &parsed) {
+            if !page.unterminated_frontmatter {
+                return parsed;
+            }
+        }
+        let split = frontmatter::split(&lossy);
+        let raw = split.yaml.unwrap_or(if split.unterminated {
+            split.body.split_once('\n').map_or("", |(_, rest)| rest)
+        } else {
+            ""
+        });
+        Ok(Self {
+            id,
+            path: path.to_path_buf(),
+            rel_path,
+            frontmatter: Frontmatter::recover(raw),
+            body: split.body.to_owned(),
+            body_line: split.body_line,
+            unterminated_frontmatter: split.unterminated,
+            unreadable_frontmatter: true,
+            source: lossy.into_owned(),
+            source_sha256: hex::encode(<sha2::Sha256 as sha2::Digest>::digest(bytes)),
         })
     }
 
@@ -381,6 +439,16 @@ impl Page {
     /// Propagates a YAML backend error if a frontmatter value is not
     /// representable.
     pub fn render(&self) -> Result<String> {
+        if self.unreadable_frontmatter {
+            // What was recovered is not what the author wrote: never write it.
+            return Err(VaultError::io(
+                &self.path,
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "the page's frontmatter cannot be read, so it cannot be written back",
+                ),
+            ));
+        }
         let fm = self
             .frontmatter
             .render()
@@ -518,8 +586,8 @@ impl Vault {
                 .with_extension("")
                 .to_string_lossy()
                 .replace('\\', "/");
-            let text = std::fs::read_to_string(&path).map_err(|e| VaultError::io(&path, e))?;
-            pages.push(Page::parse(&path, rel_path, id, &text)?);
+            let bytes = std::fs::read(&path).map_err(|e| VaultError::io(&path, e))?;
+            pages.push(Page::parse_held(&path, rel_path, id, &bytes)?);
         }
         // `journals/` is excluded from the page walk and loaded as its own
         // tree: a journal's identity is its date, not a path. A vault without
@@ -548,8 +616,8 @@ impl Vault {
                     .strip_prefix(&root)
                     .expect("walk yields paths under root")
                     .to_path_buf();
-                let text = std::fs::read_to_string(&path).map_err(|e| VaultError::io(&path, e))?;
-                journals.push(Page::parse(&path, rel_path, stem, &text)?);
+                let bytes = std::fs::read(&path).map_err(|e| VaultError::io(&path, e))?;
+                journals.push(Page::parse_held(&path, rel_path, stem, &bytes)?);
             }
             skipped.extend(jwalk.skipped.into_iter().map(|s| Skip {
                 path: PathBuf::from("journals").join(s.path),
@@ -583,11 +651,6 @@ impl Vault {
     /// input and must not silently grow.
     pub fn all_pages(&self) -> impl Iterator<Item = &Page> {
         self.pages.iter().chain(&self.journals)
-    }
-
-    /// Only the pages with `public: true`.
-    pub fn public(&self) -> impl Iterator<Item = &Page> {
-        self.pages.iter().filter(|p| p.is_public())
     }
 }
 
@@ -672,6 +735,19 @@ pub fn is_unpublished(rel: impl AsRef<Path>) -> bool {
         .iter()
         .next()
         .is_some_and(|p| UNPUBLISHED_DIRS.contains(&p.to_string_lossy().as_ref()))
+}
+
+/// `true` when a page at `rel` (relative to its vault root) is never
+/// published whatever its frontmatter says: the one visibility rule's
+/// [`publishable_path`](ontomark_parse::visibility::publishable_path) with the
+/// estate's held-back folders (journals, `misc/`, `_misc/`, templates, dot
+/// folders).
+#[must_use]
+pub fn never_published(rel: impl AsRef<Path>) -> bool {
+    !ontomark_parse::visibility::publishable_path(
+        &rel.as_ref().to_string_lossy(),
+        ontomark_parse::visibility::HELD_BACK_DIRS,
+    )
 }
 
 /// Parse a single page given its path within a vault root (`content_root`).

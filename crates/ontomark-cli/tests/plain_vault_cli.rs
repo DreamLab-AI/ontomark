@@ -259,3 +259,52 @@ fn a_profile_yaml_keeps_its_own_layout_on_a_plain_vault() {
     assert_eq!(report["knowledge"]["total_pages"], 1, "{report}");
     assert_eq!(report["working"]["total_pages"], 1, "{report}");
 }
+
+/// The roster is read from the repository root, whatever the vault's depth.
+/// A flat vault is its own repository, so its `ontology/attribution.yaml`
+/// attributes the pages; a roster in the directory *above* the repository
+/// (outside it) is never read.
+#[test]
+fn the_turtle_attribution_comes_from_the_repository_roster_not_its_parent() {
+    const SWARM: &str =
+        "did:nostr:94773a699927da1ef879b90843890b1fe0e671ae898163f4337dcbe5f96992c0";
+    const OUTSIDE: &str =
+        "did:nostr:aa773a699927da1ef879b90843890b1fe0e671ae898163f4337dcbe5f96992c0";
+    let roster = |did: &str| {
+        format!("generators:\n  - did: {did}\n    label: enrichment-swarm\n    version: \"6\"\n    kind: process\n")
+    };
+    let (dir, vault) = plain_vault();
+    write(
+        &vault.join("Cat.md"),
+        "---\ntype: class\ntitle: Cat\npublic: true\ngenerated:\n  by: agent:enrichment-swarm/6\n  at: 2026-11-01T00:00:00Z\n---\nA cat.\n",
+    );
+    write(&vault.join("ontology/attribution.yaml"), &roster(SWARM));
+    // A decoy beside the repository: it is not part of it and must not be read.
+    write(
+        &dir.path().join("ontology/attribution.yaml"),
+        &roster(OUTSIDE),
+    );
+    let out = dir.path().join("www");
+    let output = ontomark(
+        &vault,
+        &[
+            "build",
+            "--out",
+            out.to_str().unwrap(),
+            "--source-commit",
+            "abc1234",
+            "--generated-at",
+            "2026-10-17T00:00:00+00:00",
+        ],
+    );
+    assert_eq!(output.status.code(), Some(0), "stderr: {}", stderr(&output));
+    let ttl = std::fs::read_to_string(out.join("data/ontology.ttl")).unwrap();
+    assert!(
+        ttl.contains(SWARM),
+        "the repository roster attributes Cat:\n{ttl}"
+    );
+    assert!(
+        !ttl.contains(OUTSIDE),
+        "the parent's roster is not read:\n{ttl}"
+    );
+}

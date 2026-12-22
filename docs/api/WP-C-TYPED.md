@@ -21,7 +21,7 @@ The typed route intentionally changes these rc1 conventions:
 | Declared class with only SKOS relations | Always declares `owl:Class`; SKOS remains non-logical | Existing rc1 output retained |
 | Unresolved parent or missing identity | Diagnostic/omission; no invented class | Existing corpus projection conventions retained |
 | Several documents claim one IRI | All claimants refused; no first claimant | Existing corpus refusal/compatibility rules retained |
-| Private target or alias in public scope | Withheld before RDF and classification; literals naming it withheld whole | Existing shared public redaction retained |
+| Private target or alias in public scope | Withheld before RDF and classification; literals naming it withheld whole | References removed structurally; free text published as written |
 | Individual class assertion | RDF type preserved; shared classifier refusal makes result incomplete | Legacy class-only extraction retained |
 | Data assertion | Typed literal preserved; reasoning omission makes result incomplete | Legacy annotation path retained |
 

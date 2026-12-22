@@ -132,6 +132,26 @@ fn lower_hex(value: &str, length: usize) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
+/// The scaffold-v1 class key under which the producer lists a class's aliases
+/// (since 0.16.0): a JSON array of strings, trimmed, de-duplicated and without
+/// the class's own title, omitted when there are none.
+///
+/// [`ClassEntry`] does not type this key, so it arrives in
+/// [`ClassEntry::extensions`]. Read it through this constant rather than a
+/// string literal, so that a rename on the producer side fails to compile or
+/// fails a test instead of silently emptying a consumer's alias table.
+///
+/// ```
+/// use ontomark_compile::bundle::{ScaffoldIndex, ALIAS_KEY};
+/// let index: ScaffoldIndex = serde_json::from_str(
+///     r#"{"classes":{"potassium":{"t":"Potassium","al":["Kalium","K"]}}}"#
+/// )?;
+/// let aliases = &index.classes["potassium"].extensions[ALIAS_KEY];
+/// assert_eq!(aliases, &serde_json::json!(["Kalium", "K"]));
+/// # Ok::<(), serde_json::Error>(())
+/// ```
+pub const ALIAS_KEY: &str = "al";
+
 /// One scaffold-v1 class record. Keys retain the established compact spelling.
 /// `A`, `M` and `C` are consumer-owned attestation, mapping and computation types.
 #[derive(Debug, Clone, Serialize, Deserialize)]

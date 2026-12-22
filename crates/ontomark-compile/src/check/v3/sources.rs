@@ -4,6 +4,7 @@
 //! | code | severity | rule |
 //! |---|---|---|
 //! | `INVALID_SOURCE` | error | a `sources` entry without `id`, a resolving `rel` without `resource`, or an unknown `rel` |
+//! | `INVALID_SOURCE_IRI` | error | a `resource` written as a URL (`scheme://…`) that is not a valid IRI even once its forbidden characters are percent-encoded (valid and encodable URLs pass; the build percent-encodes the latter and never writes the former) |
 //! | `INVALID_SOURCE_RESOURCE` | error | `origin`, `episode`, `evidence` or `derived-from` whose `resource` is free text |
 //! | `DANGLING_SOURCE` | error | such a wikilink names no page, when both vaults are loaded |
 //! | `BRIEF_AS_EVIDENCE` | error | `rel: evidence` or `origin` pointing at a `Brief` |
@@ -32,6 +33,7 @@ use crate::input::vocabulary::Vocabulary;
 
 use super::temporal::is_iri;
 use super::Context;
+use crate::iri::{encode_iri, looks_like_url};
 
 /// The six `rel` values (ADR-VG-010 §5).
 pub const RELS: [&str; 6] = [
@@ -168,8 +170,24 @@ pub(crate) fn check_page(report: &mut Report, page: &Page, vocab: &Vocabulary, c
             let link = Wikilink::parse(&resource).is_some();
             let page_urn = resource.trim().starts_with(super::temporal::PAGE_URN);
             let target = ctx.resolve(&resource);
+            // A value written as a URL that cannot be made a valid IRI even by
+            // percent-encoding is an error for every rel: the build does not
+            // write it (`ir::model::attach_sources`).
+            let broken_url = !link && looks_like_url(&resource) && !is_iri(&resource);
+            if broken_url {
+                let why = encode_iri(&resource).err().map(|e| e.to_string());
+                err(
+                    report,
+                    path,
+                    "INVALID_SOURCE_IRI",
+                    format!(
+                        "`{field}`: `{resource}` is written as a URL but is not a valid IRI: {}; it is not published",
+                        why.unwrap_or_default()
+                    ),
+                );
+            }
             if RESOLVING.contains(&rel.as_str()) {
-                if !link && !is_iri(&resource) {
+                if !link && !broken_url && !is_iri(&resource) {
                     err(
                         report,
                         path,
@@ -425,6 +443,39 @@ mod tests {
         assert!(!has(&id_only, "INVALID_SOURCE"), "{:?}", codes(&id_only));
         let origin_bare = w(&[("B", &belief("  - { id: origin, rel: origin }\n"))]);
         assert!(has(&origin_bare, "INVALID_SOURCE"));
+    }
+
+    /// A URL with forbidden characters is encoded on publication, so it is
+    /// not an error; a URL that cannot be made an IRI at all is, whatever the
+    /// `rel`, and the message names the page and the field.
+    #[test]
+    fn a_url_that_cannot_be_an_iri_is_an_error_naming_the_page_and_field() {
+        let ok = w(&[(
+            "B",
+            &belief("  - { id: a, resource: 'https://papers.example.org/list?author[0]=17' }\n  - { id: b, resource: 'https://x.example/a b', rel: standard }\n"),
+        )]);
+        assert!(!has(&ok, "INVALID_SOURCE_IRI"), "{:?}", codes(&ok));
+        assert!(!has(&ok, "INVALID_SOURCE_RESOURCE"), "{:?}", codes(&ok));
+        for rel in ["reference", "evidence"] {
+            let bad = w(&[(
+                "B",
+                &belief(&format!(
+                    "  - {{ id: a, resource: 'https://exa mple.org/x', rel: {rel}, locator: 'fp:aa' }}\n"
+                )),
+            )]);
+            let issue = bad
+                .issues
+                .iter()
+                .find(|i| i.code == "INVALID_SOURCE_IRI")
+                .unwrap_or_else(|| panic!("{rel}: {:?}", codes(&bad)));
+            assert_eq!(issue.path, "B");
+            assert!(
+                issue.message.contains("sources[0]") || issue.message.contains("sources"),
+                "{}",
+                issue.message
+            );
+            assert!(!has(&bad, "INVALID_SOURCE_RESOURCE"), "{rel}: no duplicate");
+        }
     }
 
     #[test]

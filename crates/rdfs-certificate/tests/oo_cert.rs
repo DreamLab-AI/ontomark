@@ -4,7 +4,9 @@
 //! The checker is `oo-cert` (Open Ontologies, Lean 4, theorem
 //! `OOCert.certificate_sound`). It shares no code with this crate, which is
 //! the point, so it is not a build dependency: set `OO_CERT_BIN` to the
-//! binary to run the two checks, otherwise they are skipped and say so.
+//! binary to run the two checks, otherwise they are skipped and say so,
+//! unless `ONTOMARK_REQUIRE_OO_CERT` is set (as CI sets it), when a missing
+//! checker fails them.
 
 use std::path::Path;
 use std::process::Command;
@@ -41,12 +43,17 @@ fn fixture() -> Certificate {
 }
 
 fn checker() -> Option<String> {
-    let bin = std::env::var("OO_CERT_BIN").ok()?;
-    if Path::new(&bin).is_file() {
-        Some(bin)
-    } else {
-        eprintln!("OO_CERT_BIN={bin} is not a file; skipping");
-        None
+    let required = std::env::var_os("ONTOMARK_REQUIRE_OO_CERT").is_some();
+    match std::env::var("OO_CERT_BIN") {
+        Ok(bin) if Path::new(&bin).is_file() => Some(bin),
+        other => {
+            assert!(
+                !required,
+                "ONTOMARK_REQUIRE_OO_CERT is set but OO_CERT_BIN ({other:?}) is not a file"
+            );
+            eprintln!("OO_CERT_BIN unset or not a file; skipping");
+            None
+        }
     }
 }
 

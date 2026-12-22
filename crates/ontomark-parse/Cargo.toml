@@ -15,6 +15,9 @@ categories = ["parser-implementations", "text-processing"]
 default = []
 ## Derive serde for the public data types (used by the wasm bindings).
 serde = ["dep:serde", "indexmap/serde"]
+## The second YAML reading of a page's publication fields (`serde_norway`), so the model and the
+## WASM engine can require the same agreement as the compiler (`visibility::agreed`).
+second-reading = ["dep:serde_norway"]
 
 [dependencies]
 yaml-rust2.workspace = true
@@ -22,6 +25,7 @@ sha2.workspace = true
 indexmap = { version = "2", default-features = false, features = ["std"] }
 thiserror.workspace = true
 serde = { workspace = true, optional = true }
+serde_norway = { version = "0.9.42", optional = true }
 
 [dev-dependencies]
 yaml-rust2.workspace = true

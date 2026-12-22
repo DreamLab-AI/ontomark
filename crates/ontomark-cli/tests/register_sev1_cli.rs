@@ -71,8 +71,13 @@ fn control_working_only_findings_are_reported_for_vault_working() {
         ("Twin A.md", class("Twin Concept", "twin-a", "One.")),
         ("Twin B.md", class("Twin Concept", "twin-b", "Two.")),
     ]);
+    // The page is not public, so the gate reports the finding by its code
+    // and does not name the page.
     let gate = text(&ontomark(repo.path(), &["gate", "--vault", "working"]));
-    assert!(gate.contains("Leaky"), "{gate}");
+    assert!(
+        gate.contains("SECRET_DETECTED") && !gate.contains("Leaky"),
+        "{gate}"
+    );
     let conflicts = text(&ontomark(repo.path(), &["conflicts", "--vault", "working"]));
     assert!(conflicts.contains("Twin Concept"), "{conflicts}");
 }
@@ -88,7 +93,9 @@ fn s1_5_gate_all_reports_a_working_only_page() {
     let output = ontomark(repo.path(), &["gate", "--vault", "all"]);
     let out = text(&output);
     assert!(
-        out.contains("Leaky") && output.status.code() != Some(0),
+        out.contains("SECRET_DETECTED")
+            && !out.contains("Leaky")
+            && output.status.code() != Some(0),
         "S1.5: `gate --vault all` ignored the working vault (main.rs:334-337); \
          exit {:?}, output: {out}",
         output.status.code()

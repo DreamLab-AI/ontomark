@@ -185,12 +185,12 @@ impl PyRandom {
 
 /// `math.hypot`, with the callers folding in Python's `or 0.01` guard.
 ///
-/// `f64::hypot` and `CPython`'s `math.hypot` agree: both are correctly rounded.
-/// Hand-rolling a scaled `hi * sqrt(1 + t²)` instead moved one of the
-/// overview's eighty coordinates across a `round(x, 3)` boundary, so the
-/// platform function is the right one and the naive form is not.
+/// The layout takes `sin`, `cos` and `hypot` from the pure-Rust `libm` crate, not
+/// from `f64`, whose methods call the host's C library. glibc releases differ in
+/// the last bit, which moved a rounded coordinate between hosts and with it the
+/// hash of every bundle.
 fn hypot(dx: f64, dy: f64) -> f64 {
-    dx.hypot(dy)
+    libm::hypot(dx, dy)
 }
 
 /// Deterministic Fruchterman-Reingold spring-electrical layout.
@@ -219,8 +219,8 @@ pub fn force_layout(
         .map(|i| {
             let angle = 2.0 * PI * i as f64 / n as f64;
             (
-                r0 * angle.cos() + rng.uniform(-2.0, 2.0),
-                r0 * angle.sin() + rng.uniform(-2.0, 2.0),
+                r0 * libm::cos(angle) + rng.uniform(-2.0, 2.0),
+                r0 * libm::sin(angle) + rng.uniform(-2.0, 2.0),
             )
         })
         .collect();
@@ -322,7 +322,10 @@ pub fn bake_positions(nodes: &mut [Node]) {
             (0.0, 0.0)
         } else {
             let ang = 2.0 * PI * di as f64 / ndoms as f64;
-            (DOMAIN_RING_R * ang.cos(), DOMAIN_RING_R * ang.sin())
+            (
+                DOMAIN_RING_R * libm::cos(ang),
+                DOMAIN_RING_R * libm::sin(ang),
+            )
         };
         let mut by_cat: BTreeMap<u16, Vec<usize>> = BTreeMap::new();
         for &i in members {
@@ -340,8 +343,8 @@ pub fn bake_positions(nodes: &mut [Node]) {
         let ncats = cats.len().max(1);
         for (ci, cat) in cats.iter().enumerate() {
             let cang = 2.0 * PI * ci as f64 / ncats as f64;
-            let ccx = cx + CAT_RING_R * cang.cos();
-            let ccy = cy + CAT_RING_R * cang.sin();
+            let ccx = cx + CAT_RING_R * libm::cos(cang);
+            let ccy = cy + CAT_RING_R * libm::sin(cang);
             let mut group = by_cat[cat].clone();
             group.sort_by_key(|&i| nodes[i].gid);
             let m = group.len();
@@ -351,8 +354,8 @@ pub fn bake_positions(nodes: &mut [Node]) {
                     nodes[i].y = ccy;
                 } else {
                     let mang = 2.0 * PI * mi as f64 / m.max(1) as f64;
-                    nodes[i].x = ccx + LEAF_RING_R * mang.cos();
-                    nodes[i].y = ccy + LEAF_RING_R * mang.sin();
+                    nodes[i].x = ccx + LEAF_RING_R * libm::cos(mang);
+                    nodes[i].y = ccy + LEAF_RING_R * libm::sin(mang);
                 }
             }
         }

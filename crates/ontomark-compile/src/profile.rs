@@ -425,12 +425,22 @@ pub struct Publication {
     /// that do not exist are left alone. `ontomark build
     /// --no-redact-private-links` overrides this for byte-parity runs.
     pub redact_private_links: bool,
+    /// The origins the corpus's public site is served from
+    /// (`https://example.org`, or a bare host). An absolute URL on one of
+    /// them, in any spelling a browser treats as the same site (a default
+    /// port, a trailing-dot host, a `www.` prefix, user information,
+    /// backslashes, letter case), is read as a link within the site, so a
+    /// link to a private page written as a full URL is a reference like a
+    /// relative one. Empty (the default): no absolute URL is the site's own.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub site_origins: Vec<String>,
 }
 
 impl Default for Publication {
     fn default() -> Self {
         Self {
             redact_private_links: true,
+            site_origins: Vec::new(),
         }
     }
 }

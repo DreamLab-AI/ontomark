@@ -409,6 +409,7 @@ scalars:
             instance_of: Vec::new(),
             relations: IndexMap::new(),
             links: Vec::new(),
+            aliases: Vec::new(),
             body: String::new(),
             has_ontology: true,
             defines_as: Vec::new(),

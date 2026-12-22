@@ -83,23 +83,96 @@ pub const VISIBILITIES: [&str; 3] = ["private", "shared", "public"];
 /// The keys every working page carries when the vocabulary does not say.
 pub const DEFAULT_REQUIRED: [&str; 3] = ["page_resource", "visibility", "generated"];
 
-/// `true` when `page` is published/indexed as public under `vocab`: a working
-/// page by `visibility: public` under version 3 (ruling B9), every other page
-/// by `public: true`. Under version 2 `public: true` is honoured everywhere.
+/// `true` when `page` is published/indexed as public under `vocab`. This is
+/// the one place that decides, and it **fails closed** (owner's ruling of
+/// 2026-12-20, agreeing with `VisionClaw`'s `visibility.rs`): a page is public
+/// only if no field says otherwise.
+///
+/// - `public`, when present, must be the YAML boolean `true`; `public: false`
+///   or any other value makes the page private.
+/// - `visibility`, when present, must be `public`; `private`, `shared` or any
+///   other value makes the page private.
+/// - A working page under version 3 (ruling B9) must also *state*
+///   `visibility: public`: it has no default of public, so `public: true`
+///   alone does not publish it. Every other page needs `public: true`.
 #[must_use]
 pub fn is_public_under(page: &Page, kind: VaultKind, vocab: &Vocabulary) -> bool {
-    if vocab.is_v3() && kind == VaultKind::Working {
-        page.frontmatter.text("visibility").as_deref() == Some("public")
-    } else {
-        page.is_public()
+    decide_public(page, vocab.is_v3() && kind == VaultKind::Working)
+}
+
+/// The rule of [`is_public_under`]; `needs_visibility` is true for a version 3
+/// working page. The rule is `ontomark_parse::visibility::is_public`, the one
+/// the model and the WASM engine call, applied to the two fields as the
+/// model's parser reads the page's source (as they read it) **and** as this
+/// crate's parsed frontmatter holds them (which a build may have changed, to
+/// hold a page back): public only when both readings say public.
+fn decide_public(page: &Page, needs_visibility: bool) -> bool {
+    let source = ontomark_parse::Document::parse(&page.source);
+    let shared = |public, visibility| {
+        ontomark_parse::visibility::is_public(public, visibility, needs_visibility)
+    };
+    shared(
+        field(page.frontmatter.get("public")),
+        field(page.frontmatter.get("visibility")),
+    ) && shared(
+        ontomark_parse::visibility::field(source.value("public")),
+        ontomark_parse::visibility::field(source.value("visibility")),
+    )
+}
+
+/// A frontmatter value as a publication field.
+fn field(value: Option<&serde_norway::Value>) -> ontomark_parse::visibility::Field<'_> {
+    use ontomark_parse::visibility::Field;
+    match value {
+        None => Field::Absent,
+        Some(serde_norway::Value::Bool(b)) => Field::Bool(*b),
+        Some(serde_norway::Value::String(s)) => Field::Text(s),
+        Some(_) => Field::Other,
     }
 }
 
+/// `true` when `page` states both publication fields and they disagree: a
+/// `public` flag and a `visibility` that do not both say public or both say
+/// not public. [`is_public_under`] reads such a page as private.
+#[must_use]
+pub fn visibility_fields_disagree(page: &Page) -> bool {
+    let Some(visibility) = page.frontmatter.get("visibility") else {
+        return false;
+    };
+    let Some(flag) = page.frontmatter.get("public") else {
+        return false;
+    };
+    let says_public = page.frontmatter.text("visibility").as_deref() == Some("public")
+        && matches!(visibility, serde_norway::Value::String(_));
+    matches!(flag, serde_norway::Value::Bool(b) if *b != says_public)
+}
+
+/// `true` when `page` is published from a vault of `kind` under `vocab`: it is
+/// public by [`is_public_in`] **and** not in a folder the publication holds
+/// back (`misc/` or `_misc/` at any depth, see `build::publish`). This is the
+/// one rule for "will this page be published": the census, the publish
+/// staging and the private-link resolver all ask it, so a page cannot be
+/// counted, staged and linked under three different answers.
+#[must_use]
+pub fn is_published_in(page: &Page, kind: VaultKind, vocab: Option<&Vocabulary>) -> bool {
+    ontomark_parse::visibility::publishable_path(
+        &page.rel_path.to_string_lossy(),
+        ontomark_parse::visibility::HELD_BACK_DIRS,
+    ) && decide_public(
+        page,
+        vocab.is_some_and(Vocabulary::is_v3) && kind == VaultKind::Working,
+    )
+}
+
 /// [`is_public_under`] where the vocabulary may be unknown: with `None` a page
-/// is public by `public: true`, the version 2 rule.
+/// is public by `public: true`, the version 2 rule, and still private when
+/// `visibility` says otherwise.
 #[must_use]
 pub fn is_public_in(page: &Page, kind: VaultKind, vocab: Option<&Vocabulary>) -> bool {
-    vocab.map_or_else(|| page.is_public(), |v| is_public_under(page, kind, v))
+    vocab.map_or_else(
+        || decide_public(page, false),
+        |v| is_public_under(page, kind, v),
+    )
 }
 
 /// `true` when current recall may return `page` at `now` (Unix seconds):
@@ -872,26 +945,82 @@ mod tests {
         assert!(has(&run_with(&work, &vocab(3, ""), &sib), "INVALID_ABOUT"));
     }
 
+    /// The owner's ruling of 2026-12-20: a page is public only if no field
+    /// says otherwise. All four combinations of `public` and `visibility`, on a
+    /// working page under both vocabularies and on a knowledge page.
     #[test]
-    fn public_true_counts_as_public_under_v2_and_visibility_under_v3() {
-        let text = "---\ntype: Note\npublic: true\nvisibility: shared\n---\n";
-        let page = crate::input::page::Page::parse("/v/N.md", "N.md", "N", text).unwrap();
-        assert!(is_public_under(&page, VaultKind::Working, &vocab(2, "")));
-        assert!(!is_public_under(&page, VaultKind::Working, &vocab(3, "")));
-        let shared = crate::input::page::Page::parse(
-            "/v/N.md",
-            "N.md",
-            "N",
-            "---\nvisibility: public\n---\n",
-        )
-        .unwrap();
-        assert!(is_public_under(&shared, VaultKind::Working, &vocab(3, "")));
-        assert!(!is_public_under(&shared, VaultKind::Working, &vocab(2, "")));
-        // Knowledge always reads `public: true`.
-        assert!(is_public_under(&page, VaultKind::Knowledge, &vocab(3, "")));
-        let r = run(&[("N", text)], VaultKind::Working, &vocab(3, ""));
+    fn visibility_fails_closed_on_every_combination() {
+        let page = |public: &str, visibility: &str| {
+            let mut text = String::from("---\ntype: Note\n");
+            if !public.is_empty() {
+                text.push_str(&format!("public: {public}\n"));
+            }
+            if !visibility.is_empty() {
+                text.push_str(&format!("visibility: {visibility}\n"));
+            }
+            text.push_str("---\n");
+            crate::input::page::Page::parse("/v/N.md", "N.md", "N", &text).unwrap()
+        };
+        // (public, visibility, public under v2 working, v3 working, knowledge)
+        let cases = [
+            ("true", "public", true, true, true),
+            ("false", "public", false, false, false),
+            ("true", "private", false, false, false),
+            ("true", "shared", false, false, false),
+            ("false", "private", false, false, false),
+            ("false", "shared", false, false, false),
+            // One field only: that field decides, and `visibility` is the
+            // version 3 working page's only positive statement.
+            ("true", "", true, false, true),
+            ("false", "", false, false, false),
+            ("", "public", false, true, false),
+            ("", "private", false, false, false),
+            ("", "", false, false, false),
+            // A `public` that is not a YAML boolean says "otherwise".
+            ("'true'", "public", false, false, false),
+            // An unknown `visibility` is not `public`.
+            ("true", "everyone", false, false, false),
+        ];
+        for (public, visibility, v2, v3, knowledge) in cases {
+            let p = page(public, visibility);
+            let label = format!("public: {public:?}, visibility: {visibility:?}");
+            assert_eq!(
+                is_public_under(&p, VaultKind::Working, &vocab(2, "")),
+                v2,
+                "v2 working, {label}"
+            );
+            assert_eq!(
+                is_public_under(&p, VaultKind::Working, &vocab(3, "")),
+                v3,
+                "v3 working, {label}"
+            );
+            assert_eq!(
+                is_public_under(&p, VaultKind::Knowledge, &vocab(3, "")),
+                knowledge,
+                "v3 knowledge, {label}"
+            );
+            assert_eq!(
+                is_public_under(&p, VaultKind::Knowledge, &vocab(2, "")),
+                knowledge,
+                "v2 knowledge, {label}"
+            );
+            assert_eq!(
+                is_public_in(&p, VaultKind::Working, None),
+                v2,
+                "no vocabulary, {label}"
+            );
+        }
+    }
+
+    #[test]
+    fn public_pages_count_follows_the_fail_closed_rule() {
+        let split = "---\ntype: Note\npublic: false\nvisibility: public\n---\n";
+        let r = run(&[("N", split)], VaultKind::Working, &vocab(3, ""));
         assert_eq!(r.public_pages, 0);
-        let r = run(&[("N", text)], VaultKind::Working, &vocab(2, ""));
+        let r = run(&[("N", split)], VaultKind::Working, &vocab(2, ""));
+        assert_eq!(r.public_pages, 0);
+        let both = "---\ntype: Note\npublic: true\nvisibility: public\n---\n";
+        let r = run(&[("N", both)], VaultKind::Working, &vocab(3, ""));
         assert_eq!(r.public_pages, 1);
     }
 

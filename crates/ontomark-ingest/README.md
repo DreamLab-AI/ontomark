@@ -6,12 +6,12 @@ Markdown patch candidates. Specified by
 [ADR-OM-003](../../docs/adr/ADR-OM-003-native-assisted-ingest.md).
 
 No model is called from here and no I/O happens. A host (the Obsidian
-plugin, Loom, Agentbox) owns transport, credentials and the user's
+plugin, Loom or another caller) owns transport, credentials and the user's
 confirmation; this crate owns everything deterministic in between.
 
 ```mermaid
 sequenceDiagram
-    participant H as Host (plugin, Loom, Agentbox)
+    participant H as Host (plugin, Loom, or another caller)
     participant I as ontomark-ingest
     participant M as Model (host-supplied)
     participant P as ontomark-parse
