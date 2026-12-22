@@ -158,7 +158,24 @@ fn iri_end(text: &str, at: &Range<usize>) -> usize {
         origin.extend(std::iter::repeat_n((i, end), c.len_utf8()));
     }
     let seen = iri::url_end(&read, 0, at.len(), url);
-    (at.start + origin[seen - 1].1).max(iri::url_end(text, at.start, at.end, url))
+    let written = (at.start + origin[seen - 1].1).max(iri::url_end(text, at.start, at.end, url));
+    // The site deletes a `%%…%%` comment before it reads, so what follows one
+    // is glued to an IRI that stands before it.
+    let from_iri = &text[at.start..];
+    let comment = regex::Regex::new(r"%%[\s\S]*?%%").unwrap();
+    let Some(gap) = comment
+        .find(from_iri)
+        .filter(|m| m.start() >= at.len() && at.start + m.start() <= written)
+    else {
+        return written;
+    };
+    let joined = format!("{}{}", &from_iri[..gap.start()], &from_iri[gap.end()..]);
+    let end = iri::url_end(&joined, 0, at.len(), url);
+    if end > gap.start() {
+        written.max(at.start + gap.end() + end - gap.start())
+    } else {
+        written
+    }
 }
 
 /// The body, and the ranges of it that belong to its references.
@@ -268,6 +285,21 @@ fn a_word_written_against_a_private_iri_in_a_link_address_goes_with_the_link() {
         render(&pieces).0,
         "[[Secret Thing]](Word0urn:ngm:class:secret-thing)"
     );
+    assert_eq!(conserved(&pieces), Ok(()));
+}
+
+/// The site deletes the comment, and then reads `/Word0` as part of the IRI.
+#[test]
+fn a_word_the_site_glues_to_a_private_iri_by_deleting_a_comment_goes_with_it() {
+    let text = |s: &str| Piece::Text(s.to_owned());
+    let pieces = [
+        Piece::Iri(PRIVATE_IRI.to_owned()),
+        text("%%"),
+        text("\n$$\n"),
+        text("%%"),
+        text("/"),
+        text("Word0"),
+    ];
     assert_eq!(conserved(&pieces), Ok(()));
 }
 
