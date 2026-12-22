@@ -433,8 +433,8 @@ fn first_lost(want: &[String], have: &str) -> Option<String> {
 
 /// Without `ONTOMARK_CONSERVATION_CASES`, the same 2,000 cases every time, so a
 /// change is judged by what it changes. With it, that many new ones: the search
-/// for a case nobody has thought of, run by hand before a release.
-/// (`PROPTEST_RNG_SEED` picks the cases in both.)
+/// for a case nobody has thought of (`scripts/redactor-search.sh`, which a
+/// workflow runs every week). `PROPTEST_RNG_SEED` picks the cases in both.
 fn config() -> ProptestConfig {
     let search = std::env::var("ONTOMARK_CONSERVATION_CASES")
         .ok()

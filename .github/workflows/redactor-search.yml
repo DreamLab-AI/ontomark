@@ -1,0 +1,23 @@
+name: redactor-search
+# New random cases for the redactor every week, or on request. `ci` runs the same
+# cases every time, so a change is judged by what it changes.
+on:
+  schedule: [{ cron: "17 3 * * 1" }]
+  workflow_dispatch:
+    inputs:
+      cases: { description: "Number of cases", default: "1000000" }
+      seed: { description: "Seed of a run to repeat (empty: a new one)", default: "" }
+permissions: { contents: read }
+jobs:
+  search:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # Inputs go through the environment, never into the script's text.
+      - run: bash scripts/redactor-search.sh "${CASES:-1000000}" "$SEED"
+        env:
+          CASES: ${{ inputs.cases }}
+          SEED: ${{ inputs.seed }}
