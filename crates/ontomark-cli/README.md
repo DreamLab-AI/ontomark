@@ -18,7 +18,7 @@ or take the static Linux x86-64 binary from a
 [GitHub release](https://github.com/DreamLab-AI/ontomark/releases):
 
 ```bash
-V=0.16.0
+V=0.17.0
 curl -fLO https://github.com/DreamLab-AI/ontomark/releases/download/v$V/ontomark-x86_64-unknown-linux-gnu
 curl -fLO https://github.com/DreamLab-AI/ontomark/releases/download/v$V/ontomark-x86_64-unknown-linux-gnu.sha256
 sha256sum --check ontomark-x86_64-unknown-linux-gnu.sha256

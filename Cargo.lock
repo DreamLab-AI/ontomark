@@ -1075,7 +1075,7 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
 name = "ontomark"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1103,7 +1103,7 @@ dependencies = [
 
 [[package]]
 name = "ontomark-compile"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "aho-corasick",
  "anyhow",
@@ -1155,7 +1155,7 @@ dependencies = [
 
 [[package]]
 name = "ontomark-ingest"
-version = "0.2.3"
+version = "0.3.0"
 dependencies = [
  "criterion",
  "indexmap 2.14.2",
@@ -1184,7 +1184,7 @@ dependencies = [
 
 [[package]]
 name = "ontomark-jev"
-version = "0.7.1"
+version = "0.8.0"
 dependencies = [
  "ontomark-ingest",
  "ontomark-model",
@@ -1195,7 +1195,7 @@ dependencies = [
 
 [[package]]
 name = "ontomark-model"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "indexmap 2.14.2",
  "ontomark-parse",
@@ -1210,7 +1210,7 @@ version = "0.1.0"
 
 [[package]]
 name = "ontomark-parse"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "indexmap 2.14.2",
  "serde",
@@ -1222,7 +1222,7 @@ dependencies = [
 
 [[package]]
 name = "ontomark-profile-estate"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "ontomark-compile",
 ]
@@ -1255,7 +1255,7 @@ dependencies = [
 
 [[package]]
 name = "ontomark-wasm"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "getrandom 0.3.4",
  "ontomark-ingest",
@@ -1276,7 +1276,7 @@ dependencies = [
 
 [[package]]
 name = "ontomark-write"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "getrandom 0.3.4",
  "hex",
