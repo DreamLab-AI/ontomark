@@ -166,7 +166,7 @@ checks this record governs are untouched. `cargo test --workspace` passes
 (1,378 passed, 0 failed, 9 ignored), and `validate --vault all` on the live
 visionGraph tree gives byte-identical output from the 0.14.0 and 0.15.0 builds.
 
-## Re-verification — 2026-12-20 (estate audit, wave 2)
+## Re-verification — 2026-12-20 (estate audit)
 
 Re-verified. Two governed paths changed, both to make the layout checks this record decided apply in the right order and to the right root, and both are now tested:
 

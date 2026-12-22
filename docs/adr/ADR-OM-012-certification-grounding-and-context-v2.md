@@ -288,7 +288,7 @@ tree with 0.14.0 and 0.15.0 differs in none of them.
 
 Re-verified. The only governed path changed since `d96037d` is `crates/ontomark-cli/tests/conformance.rs`: the legacy-payload comparison strips the alias key through the new constant `ontomark_compile::bundle::ALIAS_KEY` instead of the literal `"al"`. The keys it strips and the bytes it compares are unchanged, and the test passes (4 of 4). Nothing this record decided about certification or the v2 context depends on it; the v2 and v3 context bytes are also pinned since 2026-12-20 by `conformance/contexts/` (v3 sha256 `c98f55c7…e683ac`, the bytes narrativegoldmine.com serves).
 
-## Re-verification — 2026-12-20 (estate audit, wave 2)
+## Re-verification — 2026-12-20 (estate audit)
 
 Re-verified. Three governed paths changed:
 

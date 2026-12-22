@@ -558,7 +558,7 @@ built as vocabulary 1 and as vocabulary 2 with both binaries differs only in the
 
 Re-verified. The only governed path changed since `d96037d` is `crates/ontomark-cli/tests/conformance.rs`, which now strips the alias key through `ontomark_compile::bundle::ALIAS_KEY` rather than the literal `"al"`; the comparison is unchanged and passes (4 of 4). Correction to the acceptance boundary above: "the pin of … agentbox" is history. Agentbox is retired and its repository private since 2026-12-19; Stratum, the agent runtime now, bundles the `ontomark` CLI in its `workspace-tools` layer (`deploy/workhorse/tools.toml:54-55` at stratum `1cef320`) without naming a version, so it pins no release. On 2026-12-20 visionGraph's live build was ontomark-compile 0.16.0 on vocabulary 3 (`https://narrativegoldmine.com/data/.generation.json`).
 
-## Re-verification — 2026-12-20 (estate audit, wave 2)
+## Re-verification — 2026-12-20 (estate audit)
 
 Re-verified. Governed paths changed since the previous verification:
 
@@ -586,7 +586,7 @@ Re-verified. The ruling note above recorded that "`api/census.json` counts the `
 
 ## Note — 2026-12-21: one redaction rule for every published string
 
-Header unchanged. The locator fix of 2026-12-20 (the second bullet of the wave 2 note above) covered every artefact except the one the public site is built from: `publish/pages/Public Anchor.md` still carried `locator: the passage on Hidden Prototype, p. 4`, because the staged Markdown rewrote only wikilinks, and the fixture test skipped name checks for the whole of `publish/`. Fixed in `ir/projection.rs`, `build/redact.rs`, `build/publish.rs` and `build/mod.rs`, which this record governs in part:
+Header unchanged. The locator fix of 2026-12-20 (the second bullet of the note above of that date) covered every artefact except the one the public site is built from: `publish/pages/Public Anchor.md` still carried `locator: the passage on Hidden Prototype, p. 4`, because the staged Markdown rewrote only wikilinks, and the fixture test skipped name checks for the whole of `publish/`. Fixed in `ir/projection.rs`, `build/redact.rs`, `build/publish.rs` and `build/mod.rs`, which this record governs in part:
 
 - One function masks private text: the projection's marker redactor. Its markers now include every private page's aliases, and the IRIs of private pages in both vaults (`PrivateLinks::private_markers`). It is applied to every string of every staged page's frontmatter, at any depth, on the parsed YAML (`Staging::redact_frontmatter`), to the alias table the scaffold and search indexes read, to the aliases a record carries, and, as before, to every record the Turtle, JSON-LD, page APIs, indexes, OKF and graph tiers are built from, and to the mirror's prose.
 - Whose names: an artefact built from a knowledge page masks the names of private knowledge pages and the IRIs of all private pages; one built from a working page masks both vaults' names, as the machine scope's working records already did. A word the vocabulary controls (`Vocabulary::controlled_terms`) is never masked, whatever any page is titled: masking one would change what a published page's own fields mean.
@@ -597,7 +597,7 @@ On visionGraph at `origin/main` (`29d6a86`) the change alters what is published 
 
 ## Note — 2026-12-21: a page's own identifier is checked, and the Turtle is parsed strictly before it is written
 
-Header unchanged. The wave 2 note above says that note's change made cited URLs valid IRIs "so the Turtle is always valid". That was not true: `encode_iri` ran only on `sources`, `statements` and `supersedes` values, and a page with `resource: urn:ngm:class:bad[1]` passed `validate` and `build`, writing `<https://narrativegoldmine.com/class/bad[1]>` into `ontology.ttl` (reproduced again here with the branch tip before this change).
+Header unchanged. The note above of 20 December says that note's change made cited URLs valid IRIs "so the Turtle is always valid". That was not true: `encode_iri` ran only on `sources`, `statements` and `supersedes` values, and a page with `resource: urn:ngm:class:bad[1]` passed `validate` and `build`, writing `<https://narrativegoldmine.com/class/bad[1]>` into `ontology.ttl` (reproduced again here with the branch tip before this change).
 
 - The IRI-valued fields of a page, from the vocabulary and the projection: its own identifiers `resource`, `page_resource`, and the class IRI its `slug` forms with the namespace when it has no `resource`; and the cited `sources[].resource`, `statements[].value` and `replaced-by`, and `supersedes[].target`. Relation targets are wikilinks resolved to an identifier or to `namespace + slugify(target)`, which is always valid; `tail_iris` is the vocabulary's, not a page's.
 - An own identifier is never rewritten: `ontomark validate` reports `INVALID_IDENTITY_IRI` (error; `check/validate.rs` `identity_iri_checks`, `iri::identity_iri_error`), naming the field and suggesting the encoded spelling, and the build refuses. A cited URL is still encoded by `encode_iri` and refused only when it cannot be (`INVALID_SOURCE_IRI`). The SHACL rule table lists the new code as procedural.
