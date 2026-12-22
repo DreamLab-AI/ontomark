@@ -1315,7 +1315,12 @@ impl PrivateLinks {
             {
                 rest
             }
-            _ if url.len() > 4 && url[..4].eq_ignore_ascii_case("www.") => url.as_str(),
+            _ if url
+                .get(..4)
+                .is_some_and(|www| www.eq_ignore_ascii_case("www.")) =>
+            {
+                url.as_str()
+            }
             _ => return None,
         };
         let rest = rest.trim_start_matches(['/', '\\']);
@@ -2190,6 +2195,17 @@ mod tests {
         // A spelling that is a different slug is a different page.
         let text = "x [[SecretThing]] [[Secret_Thing]] [[Open Page.md]] y\n";
         assert_eq!(body(text).0, text);
+    }
+
+    /// An address in any script is read, whatever its first bytes are: with an
+    /// own origin set, a short address was once cut inside a character.
+    #[test]
+    fn an_address_that_starts_with_non_latin_text_is_read() {
+        let links = PrivateLinks::new(&[&knowledge(), &working()])
+            .with_site_origins(&["https://notes.example.org".to_owned()]);
+        let text = "a [b](\u{65e5}\u{672c}.md) [c](ab\u{2014}d) [d](\u{1f980}\u{1f980}) <\u{e9}t\u{e9}s> e\n";
+        let clean = links.body(VaultKind::Knowledge, text, &mut Tally::default());
+        assert_eq!(clean, text);
     }
 
     /// The public site's own origin in every spelling a browser sends to the
