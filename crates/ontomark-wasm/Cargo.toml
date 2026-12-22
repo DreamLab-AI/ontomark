@@ -2,6 +2,8 @@
 name = "ontomark-wasm"
 description = "Portable ontomark engine for hosts such as the Obsidian plugin: vault index, generation-guarded classification, local read-only SPARQL, guarded Markdown patch proposals and assisted-ingest plan/accept, with a wasm-bindgen surface"
 version = "0.17.0"
+# Built and shipped inside the Obsidian plugin; it is not on crates.io.
+publish = false
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
