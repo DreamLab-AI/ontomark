@@ -506,9 +506,8 @@ impl Engine {
         let reasoner = self.reasoner.info();
         let classification = self.classified.as_ref().map(|c| c.classification.clone());
         let c = self.compiled();
-        Ok(json!({
+        let mut reply = json!({
             "profile": profile,
-            "vault": vault,
             "keys": {
                 "type": profile.profile().type_key,
                 "iri": profile.profile().iri_key,
@@ -522,7 +521,13 @@ impl Engine {
             "diagnostics": c.diagnostics,
             "reasoner": reasoner,
             "classification": classification,
-        }))
+        });
+        // Only a host that named its vault is told it back, so the reply to a
+        // host that did not is byte for byte the one it always got.
+        if vault != VaultKind::Unknown {
+            reply["vault"] = json!(vault);
+        }
+        Ok(reply)
     }
 
     fn frontmatter(&self, path: &str) -> Result<Json, WireError> {

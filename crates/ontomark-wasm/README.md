@@ -54,7 +54,7 @@ vault from a path**; the host supplies it on `load` (and may change it on
 An older host that sends no `vault` keeps working, but under the stricter
 reading: a page that only says `public: true` is not public until the host says
 the vault is a knowledge vault. A `set_profile` without `vault` keeps the
-current one; `index` reports the engine's `vault`. A leading `/` or `./` makes
+current one; once the host has named a vault, `index` reports it as `vault`. A leading `/` or `./` makes
 no difference to a path; `..` and dot-folders never publish. Publication is
 judged under the compiler's two YAML readings: the engine's reader and
 `serde_norway`'s must both say public. In Rust,

@@ -130,11 +130,13 @@ fn load(engine: &mut Engine, extra: &str) -> String {
 }
 
 #[test]
-fn the_old_load_request_still_works_and_reports_an_unknown_vault() {
+fn the_old_load_request_still_works_and_its_reply_is_unchanged() {
     let mut engine = Engine::new();
     assert!(load(&mut engine, "").contains(r#""ok":true"#));
     let index = engine.handle_json(r#"{"kind":"index","generation":1}"#);
-    assert!(index.contains(r#""vault":"unknown""#), "{index}");
+    // A host that does not say which vault it opened gets the reply it always
+    // got: the key appears only once the host has named the vault.
+    assert!(!index.contains(r#""vault":"#), "{index}");
 }
 
 #[test]
