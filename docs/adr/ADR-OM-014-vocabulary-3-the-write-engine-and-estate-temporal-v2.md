@@ -8,7 +8,7 @@ activation_status: staged
 supersedes: []
 superseded_by: []
 amends: [ADR-OM-012]
-verified_commit: 956046f5517fa6762da9f19519e3f2392ffd3a08
+verified_commit: 8ab86d0e7428d42fdf12294a5df59c2f00857edf
 verified_paths: [crates/ontomark-compile/src/input/vocabulary.rs, crates/ontomark-compile/src/input/time.rs, crates/ontomark-compile/src/input/principal.rs, crates/ontomark-compile/src/input/okf.rs, crates/ontomark-compile/src/check/v3, crates/ontomark-compile/src/check/validate.rs, crates/ontomark-compile/src/build/attribution.rs, crates/ontomark-compile/src/build/turtle.rs, crates/ontomark-compile/src/build/okf.rs, crates/ontomark-compile/src/build/page_api.rs, crates/ontomark-compile/src/build/redact.rs, crates/ontomark-compile/src/build/mod.rs, crates/ontomark-compile/src/ir/model.rs, crates/ontomark-compile/src/migrate, crates/ontomark-write, crates/ontomark-cli/src/main.rs, crates/ontomark-cli/src/memory_cmd.rs, crates/ontomark-cli/tests/vocab_v3.rs, crates/ontomark-cli/tests/vocab-v3-vault, crates/ontomark-cli/tests/conformance.rs, crates/ontomark-wasm/Cargo.toml, conformance/fixtures/estate-small.golden, conformance/temporal/vectors-v3.json, conformance/temporal/fixture-v3.ttl, conformance/temporal/README.md, crates/ontomark-reason/tests/temporal_contract.rs, NOTICE]
 owner: jjohare
 review_trigger: the owner tags 0.10.0 or a consumer pins it; the Obsidian plugin is wired to ontomark-write; a vault other than visionGraph adopts vocabulary 3; VisionClaw vendors vectors-v3.json; memory-ontology changes a term or IRI used here after v0.4.0
@@ -776,3 +776,7 @@ Header unchanged except `verified_commit`. Applied after a second independent re
 - **New random cases weekly.** `scripts/redactor-search.sh` prints its seed, and the workflow `redactor-search` runs it. The property in the test suite keeps its fixed cases.
 - **Declaring CI** has its own section in `crates/ontomark-cli/README.md`: `ONTOMARK_CI=1` where a service sets none of the known variables.
 - **Tests.** `private_names_cli.rs`. Those for the last scan, the plurals, the gate and the reasons failed on the code before them. The tests for the pages of `--publish-out` and for a public page's path cover code that had none, and each fails when that code is taken out.
+
+## Re-verification — 2026-12-22 (the private-name check, third round)
+
+Re-verified. The governed paths changed for the third note of 22 December 2026 above, and its tests pass. Five faults put into the changed parts on purpose were each caught.

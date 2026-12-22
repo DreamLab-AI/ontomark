@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: f234cc1b579932b41457da5bfb54457f34e814d5
+verified_commit: 8ab86d0e7428d42fdf12294a5df59c2f00857edf
 verified_paths: [crates/ontomark-cli/src/main.rs, crates/ontomark-compile/tests/machine_scope.rs]
 owner: jjohare
 review_trigger: "a DEPRECATION.md step changes a producer, a consumer projection or the generation identity; VisionClaw ADR-2137 or Agentbox ADR-2136 is accepted or rejected"
@@ -159,3 +159,7 @@ Re-verified. The only governed change since the previous verification is a comme
 ## Re-verification — 2026-12-22 (the private-name check, second round)
 
 Re-verified. The governed paths changed because the command line refuses and marks builds that are not for publication, and `machine_scope.rs` tests the restored mask. A machine bundle still has one producer and one explicit projection; the mask is part of that projection (ADR-OM-014, second note of 22 December 2026).
+
+## Re-verification — 2026-12-22 (the private-name check, third round)
+
+Re-verified. The governed paths changed for ADR-OM-014 (third note of 22 December 2026): the command line withholds more in what it prints, and `machine_scope.rs` has a key and a reason that the stricter allow list takes. The machine bundle is unchanged.
