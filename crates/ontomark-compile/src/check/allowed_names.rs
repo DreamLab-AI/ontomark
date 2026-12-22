@@ -390,6 +390,7 @@ mod tests {
             up.repeat(2),
             down.repeat(3),
             format!("{}{up}", &KEY[..16]),
+            format!("{}{down}", &KEY[..16]),
             "a1b2c3".repeat(6),
             format!("{}g", &KEY[1..]),
         ] {

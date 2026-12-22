@@ -237,7 +237,8 @@ A refused build exits `1` and writes nothing. `validate` warns at each line.
   a name that blocks and that the corpus does not allow. Two things are let
   through: the slug of a public page (its own, or made from its title for a
   link), and the slug or label the build makes from a public value that has the
-  name in another letter case.
+  name in another letter case. Only that slug or label is let through, not the
+  text around it.
 
 Some names cannot block without stopping every build. They **warn**, with a
 count, and do not block:
@@ -280,7 +281,9 @@ An entry allows exactly that name, for exactly that page. A shorter private
 name inside it is still checked, and a page made later with the same name needs
 its own entry. The reason is for whoever reviews the list: it needs two words or
 more that say something (`a public product`, not `ok` or `just a test`). An entry
-without one stops both commands. The list is
+without one stops both commands. This refuses filler; it cannot judge a reason.
+`good reason` and `to be decided` pass, so read the list when you review it. The
+list is
 private data: keep it in a private repository. No build publishes it, and
 messages refer to an entry by its number. The generation markers record the
 number of entries and the file's SHA-256, not which names were allowed.

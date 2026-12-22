@@ -1312,3 +1312,46 @@ fn names_of_an_unselected_vault_and_of_retired_pages_are_withheld() {
         assert!(text.contains("cannot be read"), "{args:?}: {text}");
     }
 }
+
+/// An address with a public page's slug in it excuses that slug, and not the
+/// rest of the text it is in.
+#[test]
+fn a_public_slug_in_a_file_does_not_hide_a_private_name_beside_it() {
+    let repo = repo("x");
+    for (title, public) in [("Published Corpus", false), ("Pages", true)] {
+        write(
+            &repo.path().join(format!("knowledge/{title}.md")),
+            &class(title, public, "", "x"),
+        );
+    }
+    let out = repo.path().join("out");
+    let (code, text) = run(repo.path(), &["build", "--out", out.to_str().unwrap()]);
+    assert_eq!(code, 1, "{text}");
+    assert!(text.contains("PRIVATE_NAME_IN_OUTPUT"), "{text}");
+    assert!(text.contains("index.md"), "{text}");
+    assert!(!out.exists(), "a refused build wrote a bundle");
+}
+
+/// A private page's IRI says which page it is, even where it holds no name.
+#[test]
+fn the_iri_of_a_private_page_is_withheld_from_messages() {
+    let repo = repo("x");
+    write(
+        &repo.path().join("knowledge/Velvet Anvil.md"),
+        &class("Velvet Anvil", false, "", "x").replace("class:velvet-anvil", "class:n7"),
+    );
+    write(
+        &repo.path().join("knowledge/Open Talks.md"),
+        "---\ntype: 'urn:ngm:class:n7'\npublic: true\nstatus: stable\nresource: urn:ngm:class:open-talks\n---\nx\n",
+    );
+    for args in [
+        &["validate"][..],
+        &["validate", "--json"],
+        &["gate"],
+        &["gate", "--json"],
+    ] {
+        let (code, text) = run(repo.path(), args);
+        assert_ne!(code, 0, "{args:?}: {text}");
+        assert!(!text.contains("class:n7"), "{args:?}: {text}");
+    }
+}
