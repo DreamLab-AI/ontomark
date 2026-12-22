@@ -40,6 +40,9 @@ regex = "1"
 # parsers in the dev-dependencies use; nothing here is hand-written.
 oxiri = "0.3.1"
 percent-encoding = "2.3"
+# sin, cos and hypot for the baked graph layout: the same bits on every host,
+# which the C library behind the f64 methods does not promise.
+libm = "0.2.16"
 # The build parses every Turtle file it emits with a strict parser and
 # refuses to write a bundle that fails (`build::turtle::check_strict`).
 oxttl = "0.2.4"

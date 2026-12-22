@@ -94,11 +94,12 @@ fn ontomark() -> Command {
 
 /// Largest absolute difference tolerated between two layout coordinates.
 ///
-/// The force layout places nodes with `f64::sin`, `cos` and `hypot`, which the
-/// host's libm evaluates. Different glibc releases round the last bit
-/// differently and the iterations amplify that to about 0.001 in a coordinate
-/// (seen as `-291.395` against `-291.394` when a runner image moved). Coordinates
-/// are printed to three decimals, so 0.01 admits that drift and nothing else.
+/// The golden was written by the legacy producer, whose layout called the host's
+/// libm; ontomark takes `sin`, `cos` and `hypot` from the `libm` crate, so its own
+/// coordinates are the same on every host but one of them is `-291.394` where the
+/// golden has `-291.395`. Coordinates are printed to three decimals, so 0.01
+/// admits that drift and nothing else. `adversarial_bundle.rs` holds ontomark's
+/// own bytes, coordinates included, to recorded hashes.
 const LAYOUT_TOLERANCE: f64 = 0.01;
 
 /// True for artefacts whose floating-point coordinates come from the layout.

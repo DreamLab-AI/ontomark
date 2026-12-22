@@ -1111,6 +1111,7 @@ dependencies = [
  "hex",
  "html5ever",
  "indexmap 2.14.2",
+ "libm",
  "ontomark-model",
  "ontomark-ngg1",
  "ontomark-parse",
