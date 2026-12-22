@@ -213,8 +213,62 @@ fn render(pieces: &[Piece]) -> (String, Vec<Range<usize>>) {
             .map(|m| m.range())
             .collect::<Vec<_>>(),
     );
+    // `](…)` closes a link whose address holds a private one: the address goes
+    // with the link, words written against the private IRI inside it included.
+    let address = regex::Regex::new(r"\]\([^()\s]*\)").unwrap();
+    gone.extend(
+        address
+            .find_iter(&text)
+            .filter(|m| {
+                gone.iter()
+                    .any(|g| m.start() < g.start && g.start < m.end())
+            })
+            .map(|m| m.range())
+            .collect::<Vec<_>>(),
+    );
     gone.sort_by_key(|r| r.start);
     (text, gone)
+}
+
+/// What the property asserts of one body.
+fn conserved(pieces: &[Piece]) -> Result<(), String> {
+    let links = links();
+    let (text, gone) = render(pieces);
+    // A page the redactor cannot make safe is refused, not published.
+    let Ok(out) = links.redact_text(VaultKind::Knowledge, &text, &mut Tally::default()) else {
+        return Ok(());
+    };
+    if links.holds_private_iri(&out) || out.contains("[[Secret Thing") {
+        return Err(format!("a reference survives: {text:?} -> {out:?}"));
+    }
+    if let Some(lost) = first_lost(&words_outside(&text, &gone), &out) {
+        return Err(format!("lost {lost:?}: {text:?} -> {out:?}"));
+    }
+    let again = links.redact_text(VaultKind::Knowledge, &out, &mut Tally::default());
+    if again.as_deref() != Ok(out.as_str()) {
+        return Err(format!("not settled: {text:?} -> {out:?} -> {again:?}"));
+    }
+    Ok(())
+}
+
+/// The body a hosted run generated on 22 December 2026: the two brackets and
+/// the parentheses make one link, `Word0` is part of its address, and the
+/// whole link is a reference.
+#[test]
+fn a_word_written_against_a_private_iri_in_a_link_address_goes_with_the_link() {
+    let text = |s: &str| Piece::Text(s.to_owned());
+    let pieces = [
+        Piece::Reference("[[Secret Thing]]".into(), String::new(), String::new()),
+        text("("),
+        text("Word0"),
+        Piece::Iri(PRIVATE_IRI.to_owned()),
+        text(")"),
+    ];
+    assert_eq!(
+        render(&pieces).0,
+        "[[Secret Thing]](Word0urn:ngm:class:secret-thing)"
+    );
+    assert_eq!(conserved(&pieces), Ok(()));
 }
 
 /// The words of `text` outside `gone`, in order.
@@ -250,17 +304,6 @@ proptest! {
 
     #[test]
     fn no_word_outside_a_reference_is_lost_and_no_reference_survives(pieces in body()) {
-        let links = links();
-        let (text, gone) = render(&pieces);
-        let mut tally = Tally::default();
-        // A page the redactor cannot make safe is refused, not published.
-        if let Ok(out) = links.redact_text(VaultKind::Knowledge, &text, &mut tally) {
-            prop_assert!(!links.holds_private_iri(&out), "{text:?} -> {out:?}");
-            prop_assert!(!out.contains("[[Secret Thing"), "{text:?} -> {out:?}");
-            let lost = first_lost(&words_outside(&text, &gone), &out);
-            prop_assert!(lost.is_none(), "lost {lost:?}: {text:?} -> {out:?}");
-            let again = links.redact_text(VaultKind::Knowledge, &out, &mut Tally::default());
-            prop_assert_eq!(again.as_deref(), Ok(out.as_str()));
-        }
+        prop_assert_eq!(conserved(&pieces), Ok(()));
     }
 }
