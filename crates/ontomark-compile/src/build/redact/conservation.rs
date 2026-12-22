@@ -173,27 +173,38 @@ fn iri_end(text: &str, at: &Range<usize>) -> usize {
     furthest
 }
 
+/// Where the `!` stands that makes a link written after `text` an embed, which
+/// is removed whole. The site deletes the comments between the two before it
+/// reads, so they are part of the embed.
+fn embed_mark(text: &str) -> Option<usize> {
+    let comments = regex::Regex::new(r"%%[\s\S]*?%%").unwrap();
+    let mut end = text.len();
+    for c in comments.find_iter(text).collect::<Vec<_>>().iter().rev() {
+        if c.end() != end {
+            break;
+        }
+        end = c.start();
+    }
+    text[..end].ends_with('!').then(|| end - 1)
+}
+
 /// The body, and the ranges of it that belong to its references.
 fn render(pieces: &[Piece]) -> (String, Vec<Range<usize>>) {
     let mut text = String::new();
     let mut gone: Vec<Range<usize>> = Vec::new();
     let mut iris = Vec::new();
     let mut references: Vec<Range<usize>> = Vec::new();
-    let comments = regex::Regex::new(r"%%[\s\S]*?%%").unwrap();
     for piece in pieces {
         match piece {
             Piece::Text(t) => text.push_str(t),
             Piece::Reference(before, label, after) => {
                 let at = text.len();
-                // A `!` before a link makes it an embed, removed whole; a
-                // comment between them is deleted before the site reads.
-                let embed = (text.ends_with('!') || comments.replace_all(&text, "").ends_with('!'))
-                    && before.starts_with('[');
+                let embed = embed_mark(&text).filter(|_| before.starts_with('['));
                 text.push_str(before);
-                if embed {
+                if let Some(mark) = embed {
                     text.push_str(label);
                     text.push_str(after);
-                    gone.push(at..text.len());
+                    gone.push(mark..text.len());
                     continue;
                 }
                 if !before.is_empty() {
@@ -349,6 +360,23 @@ fn a_word_glued_to_a_private_iri_by_an_escape_and_a_comment_goes_with_it() {
         text("|"),
         text("%%"),
         text("Word0"),
+    ];
+    assert_eq!(conserved(&pieces), Ok(()));
+}
+
+#[test]
+fn a_comment_between_an_embed_mark_and_its_link_goes_with_the_embed() {
+    let text = |t: &str| Piece::Text(t.to_owned());
+    let pieces = [
+        text("Word1 !"),
+        text("%%"),
+        text("Word0"),
+        text("%%"),
+        Piece::Reference(
+            "[[Secret Thing|".to_owned(),
+            "Word0".to_owned(),
+            "]]".to_owned(),
+        ),
     ];
     assert_eq!(conserved(&pieces), Ok(()));
 }
