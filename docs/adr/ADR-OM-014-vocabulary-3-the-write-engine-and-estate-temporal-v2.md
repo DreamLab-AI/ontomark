@@ -780,3 +780,10 @@ Header unchanged except `verified_commit`. Applied after a second independent re
 ## Re-verification — 2026-12-22 (the private-name check, third round)
 
 Re-verified. The governed paths changed for the third note of 22 December 2026 above, and its tests pass. Five faults put into the changed parts on purpose were each caught.
+
+## Note — 2026-12-22 (fourth): the last scan's exception was too wide
+
+This corrects the third note, before any release had it. As first written, the exception skipped a whole text for every private name when one part of an address in it was the slug of any public page. Nearly every note page has such an address, so the last scan no longer read them. The check of the pages, which comes first, was not affected.
+
+- **An excuse is for one name in one place.** The slug, or the value the build re-cased, is taken out where it holds the name, and the rest of the text is read again. Nothing with fewer letters and digits than the shortest name that blocks can excuse a name; a title in a script a slug cannot keep makes an empty one.
+- **What the scan reads is tested.** `the_last_scan_reads_nearly_every_text_it_is_given` puts a private name into every text of a built bundle whose public pages are called what addresses are made of. It fails when more than one per cent of them hide it, or any note page does. It fails on the exception as first written.
