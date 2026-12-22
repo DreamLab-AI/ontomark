@@ -189,7 +189,7 @@ pub struct Page {
     /// The page's metadata cannot be read (its frontmatter does not parse, is
     /// never closed, or the file is not UTF-8) and the page is in a place
     /// that is never published whatever its frontmatter says
-    /// ([`Page::parse_held`]). [`Page::frontmatter`] holds what
+    /// (`Page::parse_held`). [`Page::frontmatter`] holds what
     /// [`Frontmatter::recover`] could read; the page is private.
     pub unreadable_frontmatter: bool,
     /// Lowercase hex SHA-256 of the source bytes as read, so the build's
