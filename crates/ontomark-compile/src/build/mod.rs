@@ -137,6 +137,25 @@ pub struct NotPublishable {
     pub what: String,
 }
 
+/// Before a finding that stops the build is printed: mark what names a private
+/// page of the corpus, and withhold every text when that cannot be known.
+fn withhold_names(
+    options: &Options,
+    profile: &Profile,
+    vocab: &Vocabulary,
+    vaults: &[&Vault],
+    report: &mut validate::Report,
+) {
+    if report.publication_errors().is_empty() {
+        return;
+    }
+    match crate::check::private_names::Withholder::load(&options.repo_root, profile, vocab, vaults)
+    {
+        Ok(names) => names.mark(report),
+        Err(_) => report.withhold_all(),
+    }
+}
+
 /// Public text holds private page names that the corpus does not allow. No
 /// bundle is written. The text gives counts and public paths, never a name.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -923,7 +942,8 @@ pub fn run_with(
         vaults: working.iter().chain(other_vault.iter()).collect(),
         roster: v3_roster.as_ref(),
     };
-    let report = validate::validate_with(profile, &vault, &raw, vocab, &v3_siblings);
+    let mut report = validate::validate_with(profile, &vault, &raw, vocab, &v3_siblings);
+    withhold_names(options, profile, vocab, &publish_vaults, &mut report);
     // An error on a public page stops the build; one on a non-public page is
     // counted and does not, and the build never names such a
     // page: `ontomark validate --show-private-names` does, locally.
@@ -946,12 +966,19 @@ pub fn run_with(
                 vaults: vec![&vault],
                 roster: v3_roster.as_ref(),
             };
-            let working_report = validate::validate_with(
+            let mut working_report = validate::validate_with(
                 profile,
                 working,
                 &Corpus::build_with(working, vocab, v3_roster.as_ref()),
                 vocab,
                 &working_siblings,
+            );
+            withhold_names(
+                options,
+                profile,
+                vocab,
+                &publish_vaults,
+                &mut working_report,
             );
             let blocking = working_report.publication_errors();
             anyhow::ensure!(

@@ -87,6 +87,12 @@ use ontomark_compile::{build, reason};
 /// Markdown ontology vaults to standard artefacts.
 #[derive(Debug, Parser)]
 #[command(name = "ontomark", version, about, long_about = None)]
+#[command(
+    after_help = "In CI: ontomark refuses what must stay on your own machine (private names \
+                  printed, builds that are not for publication) when a CI variable is set. If \
+                  your service sets none of those it knows, set ONTOMARK_CI=1 in every job. The \
+                  README lists them under \"Running in CI\"."
+)]
 struct Cli {
     /// The repository root: either an estate-shaped repository holding
     /// `ontology/vocabulary.yaml` beside the vaults the profile's `layout`
@@ -257,8 +263,9 @@ struct ValidateArgs {
     /// Name non-public pages: the page of each issue found on one (otherwise
     /// "a non-public page", its vault and the code), and the private page
     /// names in public text that `gate` counts by number. Refused unless
-    /// standard output is a terminal and no CI variable is set: other output
-    /// can be read beyond the authors, so it names no non-public page.
+    /// standard output is a terminal and no CI variable is set (declare CI
+    /// with `ONTOMARK_CI=1` where the service sets none): other output can be
+    /// read beyond the authors, so it names no non-public page.
     #[arg(long)]
     show_private_names: bool,
     /// Judge as the publication build does: an error on a non-public page is
@@ -504,14 +511,15 @@ struct BuildArgs {
     /// redacted so a private page's title never reaches the published site.
     /// This switch exists for byte-parity runs against the legacy build only.
     /// NOT FOR PUBLICATION: every generation marker says `"publishable":
-    /// false`. Refused in CI and with `--publish-out`, and so is a build under
-    /// a profile with `redact_private_links: false`.
+    /// false`. Refused in CI (`ONTOMARK_CI=1` declares it) and with
+    /// `--publish-out`, and so is a build under a profile with
+    /// `redact_private_links: false`.
     #[arg(long)]
     no_redact_private_links: bool,
     /// Build although public text holds private page names the corpus does not
     /// allow, to look at the result on this machine. NOT FOR PUBLICATION: every
-    /// generation marker says `"publishable": false`. Refused in CI and with
-    /// `--publish-out`.
+    /// generation marker says `"publishable": false`. Refused in CI
+    /// (`ONTOMARK_CI=1` declares it) and with `--publish-out`.
     #[arg(long)]
     allow_private_names_local_preview: bool,
 }
@@ -846,15 +854,33 @@ fn run() -> anyhow::Result<ExitCode> {
             let mut reports = serde_json::Map::new();
             let selected = load(&root, &profile, &args.selector.kinds())?;
             let v3 = V3Context::load(&root, &profile, &vocab, &selected);
+            // Names of the vault that is not selected, and of retired pages, are
+            // private too. Fail closed when they cannot be read.
+            let private = (!args.show_private_names).then(|| {
+                let selected: Vec<&Vault> = selected.iter().collect();
+                private_names::Withholder::load(&root, &profile, &vocab, &selected)
+            });
+            if let Some(Err(_)) = &private {
+                eprintln!(
+                    "ontomark: the other vault or the list of retired pages cannot be read, so \
+                     every message is withheld; `ontomark validate --vault all \
+                     --show-private-names`, run locally, shows them"
+                );
+            }
             for vault in &selected {
                 let corpus = Corpus::build(vault, &vocab);
-                let report = validate::validate_with(
+                let mut report = validate::validate_with(
                     &profile,
                     vault,
                     &corpus,
                     &vocab,
                     &v3.siblings(vault, &selected),
                 );
+                match &private {
+                    Some(Ok(names)) => names.mark(&mut report),
+                    Some(Err(_)) => report.withhold_all(),
+                    None => {}
+                }
                 let blocking = if args.publication {
                     report.publication_errors()
                 } else {
@@ -957,17 +983,17 @@ fn run() -> anyhow::Result<ExitCode> {
                 &vocab,
                 &selected.iter().collect::<Vec<_>>(),
                 profile.publication.redact_private_links,
-            )?
-            .checks;
+            )?;
             for vault in &selected {
                 let corpus = Corpus::build(vault, &vocab);
-                let report = validate::validate_with(
+                let mut report = validate::validate_with(
                     &profile,
                     vault,
                     &corpus,
                     &vocab,
                     &v3.siblings(vault, &selected),
                 );
+                names.names.mark(&mut report);
                 let structural_ok = if args.publication {
                     report.publication_errors().is_empty()
                 } else {
@@ -983,8 +1009,9 @@ fn run() -> anyhow::Result<ExitCode> {
                         .map(|g| (g, &classifier as &dyn reason::Classifier)),
                     tier,
                     args.publication,
-                    names.get(vault.kind.role_name()),
-                );
+                    names.checks.get(vault.kind.role_name()),
+                )
+                .withholding(|text| names.names.names_private(text));
                 verdicts.push((vault.kind.role_name(), verdict));
             }
             let worst = verdicts
