@@ -717,3 +717,8 @@ Re-verified after the changes in the note above, the property test and the fixtu
 ## Re-verification — 2026-12-22 (0.17.0 version numbers)
 
 Re-verified. The governed paths changed since the previous verification are two manifests, `crates/ontomark-wasm/Cargo.toml` and `crates/ontomark-write/Cargo.toml`, in their version numbers only. The WASM transcript golden changed in its version strings only. The re-verification is not a ruling on the design described in the notes above, which the owner has not made.
+
+Two corrections to the note of 2026-12-21 on own-origin addresses:
+
+- It says a layout coordinate can differ by 0.001 from what 0.16.0 wrote. That is the difference on the `estate-small` fixture. The layout is iterated, so a last-bit difference grows with the graph: on the visionGraph corpus, the same commit built with the host's maths functions and with `libm` differs in 91 of 95 overview nodes, by at most 1.722 units in a layout that reaches 2,191 from its centre.
+- The digest of `conformance/adversarial/SHA256SUMS` is now `44e5f514…`. Only the generation markers' hashes changed, because a marker records the compiler's version; every release therefore changes this digest.
