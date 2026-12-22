@@ -381,7 +381,7 @@ mod tests {
 
     #[test]
     fn a_key_with_a_pattern_is_not_random() {
-        assert!(is_random_key(KEY) && is_random_key(&KEY.repeat(1).to_uppercase()));
+        assert!(is_random_key(KEY) && is_random_key(&KEY.to_uppercase()));
         let up = "0123456789abcdef";
         let down: String = up.chars().rev().collect();
         for known in [
