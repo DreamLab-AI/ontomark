@@ -139,44 +139,38 @@ fn body() -> impl Strategy<Value = Vec<Piece>> {
     )
 }
 
-/// Where the IRI at `at` ends as a reader sees it: a backslash escape is the
-/// character it stands for, so in `iri\*word` the word is glued to the IRI by
-/// a character an IRI may hold and cannot be told from it.
+/// Where the IRI at `at` ends, as written or as any reader sees it. The site
+/// deletes every `%%…%%` comment before it reads, and then a backslash escape
+/// is the character it stands for. So in `iri\*word` and `iri%%x%%word` the word
+/// is glued to the IRI and cannot be told from it, and in `iri\*%%x%%word` too.
 fn iri_end(text: &str, at: &Range<usize>) -> usize {
     let url = text[at.clone()].starts_with("https");
-    let mut read = String::new();
-    let mut origin = Vec::new();
-    let mut chars = text[at.start..].char_indices().peekable();
-    while let Some((i, c)) = chars.next() {
-        let c = match chars.peek() {
-            Some((_, next)) if c == '\\' && next.is_ascii_punctuation() => {
-                chars.next().map_or(c, |(_, next)| next)
-            }
-            _ => c,
-        };
-        read.push(c);
-        let end = chars.peek().map_or(text.len() - at.start, |(j, _)| *j);
-        origin.extend(std::iter::repeat_n((i, end), c.len_utf8()));
-    }
-    let seen = iri::url_end(&read, 0, at.len(), url);
-    let written = (at.start + origin[seen - 1].1).max(iri::url_end(text, at.start, at.end, url));
-    // The site deletes a `%%…%%` comment before it reads, so what follows one
-    // is glued to an IRI that stands before it.
-    let from_iri = &text[at.start..];
     let comment = regex::Regex::new(r"%%[\s\S]*?%%").unwrap();
-    let Some(gap) = comment
-        .find(from_iri)
-        .filter(|m| m.start() >= at.len() && at.start + m.start() <= written)
-    else {
-        return written;
-    };
-    let joined = format!("{}{}", &from_iri[..gap.start()], &from_iri[gap.end()..]);
-    let end = iri::url_end(&joined, 0, at.len(), url);
-    if end > gap.start() {
-        written.max(at.start + gap.end() + end - gap.start())
-    } else {
-        written
+    let from_iri = &text[at.start..];
+    let comments: Vec<Range<usize>> = comment.find_iter(from_iri).map(|m| m.range()).collect();
+    let mut furthest = 0;
+    for (deleted, unescaped) in [(false, false), (false, true), (true, false), (true, true)] {
+        // Each character of this reading, and where its source ends.
+        let mut read: Vec<(char, usize)> = from_iri
+            .char_indices()
+            .filter(|(i, _)| !deleted || !comments.iter().any(|c| c.contains(i)))
+            .map(|(i, c)| (c, i + c.len_utf8()))
+            .collect();
+        if unescaped {
+            let mut i = 0;
+            while i + 1 < read.len() {
+                if read[i].0 == '\\' && read[i + 1].0.is_ascii_punctuation() {
+                    read.remove(i);
+                }
+                i += 1;
+            }
+        }
+        let seen: String = read.iter().map(|(c, _)| c).collect();
+        let end = iri::url_end(&seen, 0, at.len(), url);
+        let last = seen[..end].chars().count() - 1;
+        furthest = furthest.max(at.start + read[last].1);
     }
+    furthest
 }
 
 /// The body, and the ranges of it that belong to its references.
@@ -341,6 +335,20 @@ fn a_link_a_deleted_comment_turns_into_an_embed_goes_whole() {
         text("%%"),
         text("%%"),
         Piece::Reference("[[Secret Thing|".to_owned(), label, "]]".to_owned()),
+    ];
+    assert_eq!(conserved(&pieces), Ok(()));
+}
+
+#[test]
+fn a_word_glued_to_a_private_iri_by_an_escape_and_a_comment_goes_with_it() {
+    let text = |t: &str| Piece::Text(t.to_owned());
+    let pieces = [
+        Piece::Iri(PRIVATE_IRI.to_owned()),
+        text("\\*"),
+        text("%%"),
+        text("|"),
+        text("%%"),
+        text("Word0"),
     ];
     assert_eq!(conserved(&pieces), Ok(()));
 }
