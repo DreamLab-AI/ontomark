@@ -8,7 +8,7 @@
 //! folder, a source URL that needs percent-encoding, a renamed class, an alias,
 //! and constructs that must refuse the build. `expected/inclusion.json` is the
 //! contract, written by hand; `expected/{public,machine}.sha256` record the
-//! emitted bytes.
+//! emitted bytes, less what the host's libm decides.
 //!
 //! The rule it holds the build to (bundle contract 3, ADR-OM-014 note of 21
 //! December 2026) is structural: no published file contains a reference to a
@@ -97,14 +97,76 @@ fn files(root: &Path) -> Vec<String> {
 }
 
 /// `sha256sum` lines for every file under `root`.
+///
+/// `data/graph/overview.json` and the two generation markers are hashed
+/// without what the host's libm decides ([`host_independent`]).
 fn hash_list(root: &Path) -> String {
     files(root)
         .iter()
         .map(|rel| {
-            let digest = sha256_hex(&std::fs::read(root.join(rel)).expect("read"));
+            let bytes = std::fs::read(root.join(rel)).expect("read");
+            let digest = sha256_hex(&host_independent(rel, bytes));
             format!("{digest}  {rel}\n")
         })
         .collect()
+}
+
+/// The bytes to hash for `rel`: the file's own, except where they depend on the
+/// host. The layout calls the host's `sin` and `cos`, and glibc releases differ
+/// in the last bit, so a coordinate of the overview can round to another third
+/// decimal (`conformance/golden/README.md`). The overview is therefore hashed
+/// without its coordinates, and a marker without the hash and size it records
+/// for the overview and for the other marker. `conformance.rs` holds the
+/// coordinates themselves to a tolerance.
+fn host_independent(rel: &str, bytes: Vec<u8>) -> Vec<u8> {
+    const OVERVIEW: &str = "data/graph/overview.json";
+    const MARKER: &str = "data/.generation.json";
+    let overview = rel == OVERVIEW;
+    if !overview && !rel.ends_with(".generation.json") {
+        return bytes;
+    }
+    let mut value: serde_json::Value = serde_json::from_slice(&bytes).expect("JSON");
+    let (lists, keys) = if overview {
+        (["nodes", "categories"].as_slice(), ["x", "y"])
+    } else {
+        (["artifacts"].as_slice(), ["sha256", "bytes"])
+    };
+    for list in lists {
+        for entry in value[*list].as_array_mut().expect("a list") {
+            if overview || [OVERVIEW, MARKER].iter().any(|n| entry["name"] == *n) {
+                let entry = entry.as_object_mut().expect("an object");
+                for key in keys {
+                    entry.shift_remove(key).expect("a host-dependent field");
+                }
+            }
+        }
+    }
+    serde_json::to_vec(&value).expect("JSON")
+}
+
+#[test]
+fn the_hash_lists_do_not_depend_on_the_hosts_last_bit() {
+    let hash = |rel: &str, json: String| sha256_hex(&host_independent(rel, json.into_bytes()));
+    let overview = |y: &str, label: &str| {
+        hash(
+            "data/graph/overview.json",
+            format!(
+                r#"{{"nodes":[{{"label":"{label}","x":1.5,"y":{y}}}],"categories":[{{"x":2.5,"y":{y}}}]}}"#
+            ),
+        )
+    };
+    assert_eq!(overview("-291.395", "Kiln"), overview("-291.394", "Kiln"));
+    assert_ne!(overview("-291.395", "Kiln"), overview("-291.395", "Oven"));
+    let marker = |name: &str, digest: &str| {
+        hash(
+            ".generation.json",
+            format!(r#"{{"artifacts":[{{"name":"{name}","sha256":"{digest}","bytes":9}}]}}"#),
+        )
+    };
+    let overview = "data/graph/overview.json";
+    assert_eq!(marker(overview, "aa"), marker(overview, "bb"));
+    let turtle = "data/ontology.ttl";
+    assert_ne!(marker(turtle, "aa"), marker(turtle, "bb"));
 }
 
 fn copy_tree(from: &Path, to: &Path) {

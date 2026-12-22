@@ -18,6 +18,11 @@ by one shared fixture rather than by coincidence (VisionFlow audit,
 | `expected/machine.sha256` | sha256 of every file `ontomark build --scope machine --with-markdown-mirror --certificate-out <out>/certificate` writes for `vault/` |
 | `SHA256SUMS` | sha256 of every other file in this directory, in `sha256sum` format |
 
+The two hash lists leave out what the host's maths library decides:
+`data/graph/overview.json` is hashed without its `x` and `y` values, and each
+`.generation.json` without the `sha256` and `bytes` it records for the overview
+and for `data/.generation.json` (each re-serialised as compact JSON, keys in file order).
+
 Both builds are stamped `--generated-at 2026-12-20T00:00:00+00:00
 --source-commit 0000000000000000000000000000000000000000`, so they are
 reproducible.
