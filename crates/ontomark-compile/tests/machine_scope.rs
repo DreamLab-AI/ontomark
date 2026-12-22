@@ -102,7 +102,7 @@ fn refused_until_allowed(repo: &Path, name: &str, page: &str) {
     write(
         &repo.join("ontology/allowed-private-names.yaml"),
         &format!(
-            "version: 1\nkey: {}\nallowed:\n  - {{ name: {name}, page: '{page}', reason: a fixture, date: 2026-12-22 }}\n",
+            "version: 1\nkey: {}\nallowed:\n  - {{ name: {name}, page: '{page}', reason: invented for this test, date: 2026-12-22 }}\n",
             // Invented, and no pattern, which is refused.
             ["1f83d9ab", "fb41bd6b", "5be0cd19", "137e2179"].concat()
         ),
