@@ -1923,7 +1923,7 @@ mod tests {
         )
         .unwrap();
 
-        let k = Vault::load(&repo.path().join("knowledge"), VaultKind::Knowledge).unwrap();
+        let k = Vault::load(repo.path().join("knowledge"), VaultKind::Knowledge).unwrap();
         let links = PrivateLinks::new_with(&[&k], Some(&vocab));
         let checked = check(&[&k], links, Some(&vocab), &AllowedNames::default(), true).unwrap();
         assert!(
