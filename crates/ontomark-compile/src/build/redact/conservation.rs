@@ -6,6 +6,7 @@
 use std::ops::Range;
 
 use proptest::prelude::*;
+use proptest::test_runner::RngSeed;
 
 use super::{iri, PrivateLinks, Tally};
 use crate::input::page::{Page, Vault, VaultKind};
@@ -365,15 +366,28 @@ fn first_lost(want: &[String], have: &str) -> Option<String> {
     None
 }
 
-proptest! {
-    #![proptest_config(ProptestConfig {
-        cases: std::env::var("ONTOMARK_CONSERVATION_CASES")
-            .ok()
-            .and_then(|n| n.parse().ok())
-            .unwrap_or(2_000),
+/// Without `ONTOMARK_CONSERVATION_CASES`, the same 2,000 cases every time, so a
+/// change is judged by what it changes. With it, that many new ones: the search
+/// for a case nobody has thought of, run by hand before a release.
+/// (`PROPTEST_RNG_SEED` picks the cases in both.)
+fn config() -> ProptestConfig {
+    let search = std::env::var("ONTOMARK_CONSERVATION_CASES")
+        .ok()
+        .and_then(|n| n.parse().ok());
+    let default = ProptestConfig::default();
+    ProptestConfig {
+        cases: search.unwrap_or(2_000),
+        rng_seed: match (search, default.rng_seed) {
+            (None, RngSeed::Random) => RngSeed::Fixed(20_261_222),
+            (_, seed) => seed,
+        },
         failure_persistence: None,
-        ..ProptestConfig::default()
-    })]
+        ..default
+    }
+}
+
+proptest! {
+    #![proptest_config(config())]
 
     #[test]
     fn no_word_outside_a_reference_is_lost_and_no_reference_survives(pieces in body()) {
