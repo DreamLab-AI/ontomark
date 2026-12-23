@@ -275,7 +275,11 @@ fn a_full_address_on_the_sites_own_origin_is_a_reference_once_the_profile_names_
     // The address on another site names the page too: the corpus allows it.
     write(
         &repo.path().join("ontology/allowed-private-names.yaml"),
-        "version: 1\nkey: 0123456789abcdef0123456789abcdef\nallowed:\n  - { name: Quiet Lantern, page: 'urn:ngm:class:quiet-lantern', reason: a lamp, date: 2026-12-22 }\n",
+        &format!(
+            "version: 1\nkey: {}\nallowed:\n  - {{ name: Quiet Lantern, page: 'urn:ngm:class:quiet-lantern', reason: a lamp, date: 2026-12-22 }}\n",
+            // Invented, and no pattern, which is refused.
+            ["1f83d9ab", "fb41bd6b", "5be0cd19", "137e2179"].concat()
+        ),
     );
     let build = |publication: &str, out: &str| {
         let staged = repo.path().join(format!("{out}-staged"));

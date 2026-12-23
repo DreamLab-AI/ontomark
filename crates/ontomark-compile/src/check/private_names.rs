@@ -28,7 +28,8 @@
 //! breaks, percent-encoding and `_` or `-` between words do not hide a name.
 //! Last, a build reads back every file it is about to publish
 //! ([`Checked::refuse_unexpected_in`]), so a name cannot reach a file by a way this
-//! check does not know.
+//! check does not know. A mention in another letter case excuses the exact name
+//! there only in a slug or label the build makes from that very value.
 //!
 //! # What blocks and what warns
 //!
@@ -45,8 +46,10 @@
 //! # What it cannot find
 //!
 //! A plural or other inflection, an abbreviation, a misspelling, a
-//! translation, a name with words between its words, the name of a folder, and
-//! a description that names nothing. A passed check does not prove that
+//! translation, look-alike letters, a name with words between its words, or run
+//! together, or split over two blocks or table cells, the name of a folder or
+//! of an attachment, a name that is an ordinary word in another letter case (it
+//! is not counted either), and a description that names nothing. A passed check does not prove that
 //! public text says nothing about a private page.
 //!
 //! # Why nothing here prints a name
@@ -101,6 +104,7 @@ pub struct PrivateNames {
     /// The names.
     pub names: Vec<PrivateName>,
     public: HashSet<String>,
+    public_slugs: HashSet<String>,
     controlled: HashSet<String>,
 }
 
@@ -196,6 +200,15 @@ impl<'a> Collector<'a> {
             .collect();
         PrivateNames {
             names,
+            public_slugs: self
+                .public
+                .iter()
+                .flat_map(|(slug, key)| {
+                    let made = crate::input::slug::slugify(key);
+                    [Some(made), slug.then(|| key.clone())]
+                })
+                .flatten()
+                .collect(),
             public: self
                 .public
                 .into_iter()
@@ -237,6 +250,10 @@ pub struct Mention {
     /// Position in [`PrivateNames::names`]; `None` for an IRI.
     #[serde(skip)]
     key: Option<usize>,
+    /// The whole value or path part that has it; `None` in the body. The build
+    /// makes slugs and a label from these, in letter cases of its own.
+    #[serde(skip)]
+    value: Option<String>,
 }
 
 /// One hit in one text.
@@ -261,6 +278,32 @@ pub struct Matcher {
     /// Over the slugs.
     slugs: Option<AhoCorasick>,
     slug_patterns: Vec<usize>,
+    /// Over the other grammatical number of every name that blocks
+    /// ([`other_number`]), in lower case, for [`Matcher::named_in`].
+    inflected: Option<AhoCorasick>,
+    /// For each of its patterns, the form in the name's own letter case.
+    inflected_forms: Vec<String>,
+    /// Every name and its other number, in lower case.
+    quoted: HashSet<String>,
+}
+
+/// The regular English plurals of `name`, and the singulars of which it could be
+/// one: `s`, `es`, and `y` against `ies`, on its last word. An irregular plural
+/// (`foci`), another ending (`-ing`) and other languages are not covered.
+fn other_number(name: &str) -> Vec<String> {
+    let mut out = vec![format!("{name}s"), format!("{name}es")];
+    if let Some(stem) = name.strip_suffix('y') {
+        out.push(format!("{stem}ies"));
+    }
+    let singulars = [
+        name.strip_suffix("ies").map(|stem| format!("{stem}y")),
+        name.strip_suffix("es").map(str::to_owned),
+        name.strip_suffix('s').map(str::to_owned),
+    ];
+    // What is left of a very short word is no name.
+    let long_enough = |n: &String| n.chars().count() >= MIN_BLOCKING_LEN;
+    out.extend(singulars.into_iter().flatten().filter(long_enough));
+    out
 }
 
 fn automaton(patterns: &[String]) -> Result<Option<AhoCorasick>, aho_corasick::BuildError> {
@@ -293,11 +336,33 @@ impl Matcher {
             }
         }
         let (keys, patterns): (Vec<String>, Vec<Vec<usize>>) = by_lower.into_iter().unzip();
+        let inflected: Vec<String> = names
+            .names
+            .iter()
+            .filter(|n| !n.common)
+            .flat_map(|n| other_number(&n.key))
+            .filter(|n| !names.public.contains(n))
+            .collect();
+        let quoted = names
+            .names
+            .iter()
+            .flat_map(|n| {
+                let other = other_number(&n.key).into_iter();
+                other
+                    .filter(|o| !names.public.contains(o))
+                    .chain([n.key.clone()])
+            })
+            .map(|n| n.to_lowercase())
+            .collect();
+        let lower: Vec<String> = inflected.iter().map(|n| n.to_lowercase()).collect();
         Ok(Self {
             automaton: automaton(&keys)?,
             patterns,
             slugs: automaton(&slugs)?,
             slug_patterns,
+            inflected: automaton(&lower)?,
+            inflected_forms: inflected,
+            quoted,
             names,
         })
     }
@@ -426,6 +491,24 @@ impl Matcher {
             .collect()
     }
 
+    /// `true` when `text` holds the other grammatical number of a private name,
+    /// in the name's own letter case or, with `any_case`, in any.
+    fn inflected_in(&self, text: &Folded, any_case: bool) -> bool {
+        self.inflected.as_ref().is_some_and(|automaton| {
+            automaton.find_overlapping_iter(&text.lower).any(|m| {
+                let (from, to) = (text.origin[m.start()], text.origin[m.end()]);
+                (any_case || self.inflected_forms[m.pattern().as_usize()] == text.text[from..to])
+                    && stands_alone(&text.text, from, to)
+            })
+        })
+    }
+
+    /// `true` when `path` holds a private name or its other grammatical number,
+    /// in any letter case.
+    pub(crate) fn in_path(&self, path: &str) -> bool {
+        self.any_in(path) || self.inflected_in(&readings(path, 1, Kind::Plain).names[0], true)
+    }
+
     /// `true` when `text` holds any private name, in any letter case.
     fn any_in(&self, text: &str) -> bool {
         !self.hits(&readings(text, 1, Kind::Plain)).is_empty()
@@ -433,7 +516,9 @@ impl Matcher {
 
     /// `true` when a message that is printed or published would name a private
     /// page: a name in its own letter case anywhere in it, or any private name,
-    /// in any letter case, alone between back-quotes.
+    /// in any letter case, alone between back-quotes. A regular English plural
+    /// of a name counts as the name, and so does the singular of one
+    /// (`-s`, `-es`, `-y`/`-ies`).
     #[must_use]
     pub fn named_in(&self, message: &str) -> bool {
         let mut hits = Vec::new();
@@ -441,6 +526,9 @@ impl Matcher {
         self.find(&text.names[0], &mut hits);
         self.find_slugs(&text.slugs, &mut hits);
         if hits.iter().any(|h| h.found == Found::Name) {
+            return true;
+        }
+        if self.inflected_in(&text.names[0], false) || self.inflected_in(&text.slugs, false) {
             return true;
         }
         message.split('`').skip(1).step_by(2).any(|quoted| {
@@ -451,13 +539,7 @@ impl Matcher {
             let words = fold(quoted, true).to_lowercase();
             let slug = fold(quoted, false);
             !self.names.controlled.contains(quoted)
-                && self.names.names.iter().any(|n| {
-                    if n.slug {
-                        n.key == slug
-                    } else {
-                        n.key.to_lowercase() == words
-                    }
-                })
+                && (self.quoted.contains(&words) || self.quoted.contains(&slug))
         })
     }
 }
@@ -544,6 +626,7 @@ fn page_mentions(
                 found: hit.found,
                 private_pages: name.pages.iter().cloned().collect(),
                 key: Some(hit.name),
+                value: (piece.kind != Kind::Markdown).then(|| piece.text.clone()),
             });
         }
         if piece.text.contains(':') {
@@ -556,6 +639,7 @@ fn page_mentions(
                     found: Found::Name,
                     private_pages: Vec::new(),
                     key: None,
+                    value: None,
                 });
             }
         }
@@ -698,6 +782,18 @@ pub fn check_corpus(
     redacted: bool,
 ) -> anyhow::Result<Checked> {
     let allowed = AllowedNames::discover(repo_root)?;
+    let links = corpus_links(repo_root, profile, vocab, checked)?;
+    Ok(check(checked, links, Some(vocab), &allowed, redacted)?)
+}
+
+/// The links of every vault the layout places at `repo_root`, and of the retired
+/// pages.
+fn corpus_links(
+    repo_root: &std::path::Path,
+    profile: &crate::profile::Profile,
+    vocab: &Vocabulary,
+    checked: &[&Vault],
+) -> anyhow::Result<PrivateLinks> {
     let retired = crate::build::retired::Retired::discover(repo_root)?;
     let mut others = Vec::new();
     for kind in [VaultKind::Knowledge, VaultKind::Working] {
@@ -710,10 +806,9 @@ pub fn check_corpus(
         }
     }
     let all: Vec<&Vault> = checked.iter().copied().chain(&others).collect();
-    let links = PrivateLinks::new_with(&all, Some(vocab))
+    Ok(PrivateLinks::new_with(&all, Some(vocab))
         .with_profile(profile)
-        .with_retired(&retired);
-    Ok(check(checked, links, Some(vocab), &allowed, redacted)?)
+        .with_retired(&retired))
 }
 
 /// How often one unlisted name occurs.
@@ -821,6 +916,56 @@ impl std::fmt::Debug for FoundNames {
     }
 }
 
+/// Says whether a text that is about to be printed names a private page of the
+/// corpus: of any vault, whichever is selected, or a retired one.
+#[derive(Debug)]
+pub struct Withholder {
+    matcher: Matcher,
+    links: PrivateLinks,
+}
+
+impl Withholder {
+    /// Over the whole corpus at `repo_root`. `selected` are the vaults already
+    /// loaded; any other the layout places there is read.
+    ///
+    /// # Errors
+    /// A vault or a list of retired pages that is there and cannot be read.
+    /// Nothing is then known of what a text names, so withhold all of it.
+    pub fn load(
+        repo_root: &std::path::Path,
+        profile: &crate::profile::Profile,
+        vocab: &Vocabulary,
+        selected: &[&Vault],
+    ) -> anyhow::Result<Self> {
+        let links = corpus_links(repo_root, profile, vocab, selected)?;
+        Ok(Self {
+            matcher: Matcher::new(links.private_names())?,
+            links,
+        })
+    }
+
+    pub(crate) fn over(matcher: Matcher, links: PrivateLinks) -> Self {
+        Self { matcher, links }
+    }
+
+    /// `true` when `text` names a private page, by a name
+    /// ([`Matcher::named_in`]) or an IRI.
+    #[must_use]
+    pub fn names_private(&self, text: &str) -> bool {
+        self.matcher.named_in(text) || !self.links.private_iris_in(text).is_empty()
+    }
+
+    /// Mark each finding of `report` whose message or path names a private page,
+    /// so that redacted output withholds it.
+    pub fn mark(&self, report: &mut crate::check::validate::Report) {
+        for issue in &mut report.issues {
+            issue.message_names_private |= self.names_private(&issue.message);
+            issue.path_names_private |=
+                self.names_private(&issue.path) || self.matcher.in_path(&issue.path);
+        }
+    }
+}
+
 /// The result of [`check_corpus`].
 #[derive(Debug)]
 pub struct Checked {
@@ -833,12 +978,34 @@ pub struct Checked {
     pub allow_list: Option<crate::build::generation::AllowListUsed>,
     /// The allowed names, as written.
     pub allowed: HashSet<String>,
-    matcher: Matcher,
-    links: PrivateLinks,
-    /// Names a written file may hold: the allowed ones, and those a warning
-    /// has already reported in another letter case (a lower-cased index has
-    /// them in the name's own).
-    known: HashSet<usize>,
+    /// What a printed text must not quote.
+    pub names: Withholder,
+    /// Names a written file may hold: the allowed ones.
+    permitted: HashSet<usize>,
+    /// For a name reported in another letter case in a value or a path, those
+    /// values, [`squeezed`]. A slug or a label made from one can have the name in
+    /// its own letter case.
+    recased: BTreeMap<usize, HashSet<String>>,
+    /// The slugs of public pages, and those the build makes from their names for
+    /// a link. Each is written, and can be the slug of a private page, or a
+    /// lower-case title of one word.
+    public_slugs: HashSet<String>,
+}
+
+/// The letters and digits of `text`, in lower case: the same for a value, its
+/// slug and its title-cased form.
+fn squeezed(text: &str) -> String {
+    text.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+/// `true` for a slug or squeezed value that can excuse a name. A name that
+/// blocks has [`MIN_BLOCKING_LEN`] characters, so nothing shorter can hold one;
+/// a title in a script a slug cannot keep makes an empty slug.
+fn can_excuse(known: &str) -> bool {
+    squeezed(known).chars().count() >= MIN_BLOCKING_LEN
 }
 
 /// Look for private names in the public text of `checked`; `links` holds every
@@ -866,12 +1033,11 @@ pub fn check(
             .iter()
             .all(|p| entries.contains(&((n.slug, n.key.clone()), p.as_str())))
     };
-    let mut known: HashSet<usize> = (0..)
+    let permitted: HashSet<usize> = (0..)
         .zip(matcher.names())
         .filter(|(_, n)| covers(n))
         .map(|(i, _)| i)
         .collect();
-    let permitted = known.clone();
     let unused: Vec<usize> = (1..)
         .zip(&allowed.allowed)
         .filter(|(_, e)| {
@@ -887,6 +1053,7 @@ pub fn check(
     let mut checks = BTreeMap::new();
     let mut found = FoundNames::default();
     let mut totals: BTreeMap<String, usize> = BTreeMap::new();
+    let mut recased: BTreeMap<usize, HashSet<String>> = BTreeMap::new();
     for vault in checked {
         let role = vault.kind.role_name();
         let (allowed_here, rest): (Vec<Mention>, Vec<Mention>) =
@@ -898,7 +1065,14 @@ pub fn check(
         for m in &rest {
             match m.found {
                 Found::Name => *totals.entry(m.name.clone()).or_default() += 1,
-                Found::OtherCase => known.extend(m.key),
+                Found::OtherCase => {
+                    if let (Some(name), Some(value)) = (m.key, &m.value) {
+                        let value = squeezed(value);
+                        if can_excuse(&value) {
+                            recased.entry(name).or_default().insert(value);
+                        }
+                    }
+                }
                 Found::CommonWord => {}
             }
         }
@@ -946,9 +1120,16 @@ pub fn check(
             .iter()
             .map(|i| matcher.names()[*i].name.clone())
             .collect(),
-        matcher,
-        links,
-        known,
+        public_slugs: matcher
+            .names
+            .public_slugs
+            .iter()
+            .filter(|slug| can_excuse(slug))
+            .cloned()
+            .collect(),
+        names: Withholder { matcher, links },
+        permitted,
+        recased,
     })
 }
 
@@ -979,7 +1160,7 @@ fn count_blocked(
     result.blocked_pages = pages
         .into_iter()
         .map(|(path, mentions)| PageCount {
-            path: (!matcher.any_in(path)).then(|| path.to_owned()),
+            path: (!matcher.in_path(path)).then(|| path.to_owned()),
             mentions,
         })
         .collect();
@@ -1125,7 +1306,13 @@ fn file_texts(path: &str, bytes: &[u8]) -> Vec<(String, Kind)> {
     }
     match extension {
         "md" => vec![(text.into_owned(), Kind::Markdown)],
-        "ttl" => vec![(unescape_turtle(&text), Kind::Markdown)],
+        "ttl" => turtle_texts(&text)
+            .into_iter()
+            .map(|s| {
+                let kind = kind(&s);
+                (s, kind)
+            })
+            .collect(),
         _ => text.lines().map(|l| (l.to_owned(), Kind::Plain)).collect(),
     }
 }
@@ -1143,6 +1330,80 @@ fn json_strings<'a>(value: &'a serde_json::Value, out: &mut Vec<&'a str>) {
         }
         _ => {}
     }
+}
+
+/// The literals, IRIs, comments and other terms of a Turtle file, each as one
+/// text with its escapes decoded, as [`json_strings`] gives those of JSON. An
+/// unclosed literal or IRI runs to the end: no text is left out.
+fn turtle_texts(text: &str) -> Vec<String> {
+    /// The length of `rest` up to the unescaped `close`, and with it.
+    fn until(rest: &str, close: &str) -> (usize, usize) {
+        let mut escaped = false;
+        for (i, c) in rest.char_indices() {
+            if !escaped && rest[i..].starts_with(close) {
+                return (i, i + close.len());
+            }
+            escaped = c == '\\' && !escaped;
+        }
+        (rest.len(), rest.len())
+    }
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some(first) = rest.chars().next() {
+        if first.is_whitespace() {
+            rest = &rest[first.len_utf8()..];
+            continue;
+        }
+        let (open, close) = match first {
+            '<' => ("<", ">"),
+            '#' => ("#", "\n"),
+            _ => ["\"\"\"", "\'\'\'", "\"", "\'"]
+                .into_iter()
+                .find(|quote| rest.starts_with(quote))
+                .map_or(("", ""), |quote| (quote, quote)),
+        };
+        let inside = &rest[open.len()..];
+        let (end, next) = if open.is_empty() {
+            let end = inside
+                .find(|c: char| c.is_whitespace() || matches!(c, '<' | '"' | '\''))
+                .unwrap_or(inside.len());
+            (end, end)
+        } else {
+            until(inside, close)
+        };
+        out.push(unescape_turtle(&inside[..end]));
+        rest = &inside[next..];
+    }
+    out
+}
+
+/// Every text below `root`, once, with the first file that holds it: the same
+/// prose is in several files. The parts of each path are texts too.
+fn written_texts(root: &std::path::Path) -> anyhow::Result<Vec<(String, String, Kind)>> {
+    let mut seen: HashSet<(String, Kind)> = HashSet::new();
+    let mut texts: Vec<(String, String, Kind)> = Vec::new();
+    for entry in walkdir::WalkDir::new(root).sort_by_file_name() {
+        let entry = entry?;
+        if !entry.file_type().is_file() {
+            continue;
+        }
+        let path = entry
+            .path()
+            .strip_prefix(root)
+            .unwrap_or(entry.path())
+            .to_string_lossy()
+            .replace('\\', "/");
+        let bytes = std::fs::read(entry.path())?;
+        let mut pieces = file_texts(&path, &bytes);
+        pieces.extend(path.split('/').map(|p| (p.to_owned(), Kind::Plain)));
+        for piece in pieces {
+            if !piece.0.trim().is_empty() && !seen.contains(&piece) {
+                texts.push((path.clone(), piece.0.clone(), piece.1));
+                seen.insert(piece);
+            }
+        }
+    }
+    Ok(texts)
 }
 
 /// Turtle with the escapes of its strings and IRIs decoded.
@@ -1169,6 +1430,83 @@ fn unescape_turtle(text: &str) -> String {
 }
 
 impl Checked {
+    /// The private names that block, in a written `text`, that nothing explains.
+    /// An excuse is for one name in one place: what the build made from public
+    /// text ([`Checked::without_known`]) is taken out, and the rest is read again.
+    fn unexpected(&self, text: &str, kind: Kind) -> Vec<usize> {
+        let blocking = |text: &str| -> BTreeSet<usize> {
+            let hits = self.names.matcher.hits(&readings(text, 1, kind));
+            let hits = hits.into_iter().filter(|h| h.found == Found::Name);
+            hits.map(|h| h.name).collect()
+        };
+        blocking(text)
+            .into_iter()
+            .filter(|name| !self.permitted.contains(name))
+            .filter(|name| {
+                self.without_known(*name, text)
+                    .is_none_or(|rest| blocking(&rest).contains(name))
+            })
+            .collect()
+    }
+
+    /// `text` without each place where the build wrote a public page's slug, or a
+    /// public value in a letter case of its own, that holds `name`. Such a place
+    /// is the whole of a one-line text, or one part of an address in it; `None`
+    /// when there is none.
+    fn without_known(&self, name: usize, text: &str) -> Option<String> {
+        let wanted = squeezed(&self.names.matcher.names()[name].key);
+        let recased = self.recased.get(&name);
+        let holds = |known: &str| can_excuse(known) && squeezed(known).contains(&wanted);
+        let is_value = |t: &str| recased.is_some_and(|values| values.contains(&squeezed(t)));
+        let is_slug = |t: &str| {
+            !t.contains(|c: char| c.is_whitespace() || c.is_uppercase())
+                && (self.public_slugs.contains(t) || is_value(t))
+        };
+        let stem = |t: &str| {
+            [".md", ".json", ".html"]
+                .iter()
+                .find_map(|extension| t.strip_suffix(extension))
+                .map(str::len)
+        };
+        if !text.contains('\n') {
+            let whole = &text[..stem(text).unwrap_or(text.len())];
+            if holds(whole) && (is_slug(whole) || is_value(whole)) {
+                return Some(String::new());
+            }
+        }
+        let mut out = String::with_capacity(text.len());
+        let mut done = 0;
+        let mut from = 0;
+        while from < text.len() {
+            let len = text[from..]
+                .find(|c: char| !(c.is_alphanumeric() || matches!(c, '-' | '_' | '.')))
+                .unwrap_or(text.len() - from);
+            let part = &text[from..from + len];
+            // A full stop after an address ends the sentence.
+            let part = part.trim_end_matches('.');
+            let bare = stem(part);
+            let part = &part[..bare.unwrap_or(part.len())];
+            let mut before = text[..from].chars().rev();
+            let in_address = match before.next() {
+                Some('/' | ':') => true,
+                Some('#') => before.next().is_some_and(|c| !c.is_whitespace()),
+                _ => bare.is_some(),
+            };
+            if in_address && holds(part) && is_slug(part) {
+                out.push_str(&text[done..from]);
+                // Something stands there still, so its neighbours do not meet.
+                out.push('0');
+                done = from + part.len();
+            }
+            from += len;
+            from += text[from..].chars().next().map_or(0, char::len_utf8);
+        }
+        (done > 0).then(|| {
+            out.push_str(&text[done..]);
+            out
+        })
+    }
+
     /// The last check of a build: read every file below `root` back from disk,
     /// its path included, and refuse a private name that blocks and that the
     /// check of the pages did not report or allow.
@@ -1176,40 +1514,14 @@ impl Checked {
     /// # Errors
     /// [`PrivateNamesInOutput`], or a file that cannot be read.
     pub fn refuse_unexpected_in(&self, root: &std::path::Path) -> anyhow::Result<()> {
-        let mut seen: HashSet<(String, Kind)> = HashSet::new();
-        // Each text once, with the first file that holds it: the same prose is
-        // in several files.
-        let mut texts: Vec<(String, String, Kind)> = Vec::new();
-        for entry in walkdir::WalkDir::new(root).sort_by_file_name() {
-            let entry = entry?;
-            if !entry.file_type().is_file() {
-                continue;
-            }
-            let path = entry
-                .path()
-                .strip_prefix(root)
-                .unwrap_or(entry.path())
-                .to_string_lossy()
-                .replace('\\', "/");
-            let bytes = std::fs::read(entry.path())?;
-            let mut pieces = file_texts(&path, &bytes);
-            pieces.extend(path.split('/').map(|p| (p.to_owned(), Kind::Plain)));
-            for piece in pieces {
-                if !piece.0.trim().is_empty() && !seen.contains(&piece) {
-                    texts.push((path.clone(), piece.0.clone(), piece.1));
-                    seen.insert(piece);
-                }
-            }
-        }
-        drop(seen);
+        let texts = written_texts(root)?;
         let found: Vec<(String, String)> = in_parallel(&texts, |(path, text, kind)| {
-            let hits = self.matcher.hits(&readings(text, 1, *kind));
-            let names = hits
-                .iter()
-                .filter(|h| h.found == Found::Name && !self.known.contains(&h.name))
-                .map(|h| self.matcher.names()[h.name].name.clone());
+            let names = self
+                .unexpected(text, *kind)
+                .into_iter()
+                .map(|name| self.names.matcher.names()[name].name.clone());
             let iris = if text.contains(':') {
-                self.links.private_iris_in(text)
+                self.names.links.private_iris_in(text)
             } else {
                 Vec::new()
             };
@@ -1223,7 +1535,7 @@ impl Checked {
         }
         let mut by_file: BTreeMap<&str, usize> = BTreeMap::new();
         for (path, _) in &found {
-            let path = if self.matcher.any_in(path) {
+            let path = if self.names.matcher.in_path(path) {
                 "(a file whose path holds a private name)"
             } else {
                 path
@@ -1397,6 +1709,258 @@ mod tests {
     }
 
     #[test]
+    fn turtle_is_read_term_by_term() {
+        let ttl = "@prefix x: <urn:x#> . # A note\nx:a x:b \"\"\"One \"two\"\nthree\"\"\"@en, \
+                   \"a \\\"b\\\" \\u0051uay\", \'c # d\' ; x:c <urn:y/z> .\nx:q \"open quay";
+        let texts = turtle_texts(ttl);
+        for want in [
+            "urn:x#",
+            " A note",
+            "One \"two\"\nthree",
+            "a \"b\" Quay",
+            "c # d",
+            "urn:y/z",
+            "x:q",
+            "open quay",
+        ] {
+            assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+        }
+        assert_eq!(turtle_texts("<unclosed \u{e9}"), ["unclosed \u{e9}"]);
+    }
+
+    #[test]
+    fn a_message_that_quotes_the_other_number_of_a_name_is_known() {
+        let m = matcher(
+            &[
+                "Quiet Lantern",
+                "Dim Bay",
+                "Harbour City",
+                "Salt Cellars",
+                "Glass Box",
+                "AI",
+            ],
+            &["Dim Bays"],
+        );
+        for text in [
+            "see Quiet Lanterns",
+            "the Quiet Lantern's",
+            "the Quiet Lanterns' day",
+            "quiet-lanterns",
+            "`quiet lanterns`",
+            "two Harbour Cities",
+            "one Salt Cellar",
+            "Glass Boxes",
+            "`AIs`",
+        ] {
+            assert!(m.named_in(text), "{text}");
+        }
+        // Another ending, a public page's own name, and plain words.
+        for text in ["Quiet Lanterning", "Dim Bays", "see quiet lanterns", "AIs"] {
+            assert!(!m.named_in(text), "{text}");
+        }
+        assert!(m.in_path("notes/on quiet lanterns.md"));
+        assert!(!m.in_path("notes/on lanterns.md"));
+    }
+
+    #[test]
+    fn only_a_re_cased_value_is_expected_in_a_written_file() {
+        let k = vault(
+            VaultKind::Knowledge,
+            &[
+                (
+                    "Copper Wharf: a day",
+                    "---\ntype: Class\npublic: true\n---\nThe Copper Wharf.\n",
+                ),
+                ("copper wharf", "---\ntype: Class\npublic: false\n---\nx\n"),
+            ],
+        );
+        let links = PrivateLinks::new(&[&k]);
+        let checked = check(&[&k], links, None, &AllowedNames::default(), true).unwrap();
+        for (text, expected) in [
+            ("https://x.org/page/copper-wharf-a-day.json", true),
+            ("urn:x:copper-wharf-a-day", true),
+            ("copper wharf", false),
+            ("The copper wharf.", false),
+            ("urn:x:copper-wharf-b", false),
+        ] {
+            let name = (0..checked.names.matcher.names().len())
+                .find(|i| checked.names.matcher.names()[*i].name == "copper wharf")
+                .unwrap();
+            let excused = checked.without_known(name, text).is_some();
+            assert_eq!(excused, expected, "{text}");
+            assert_eq!(checked.unexpected(text, Kind::Value).is_empty(), expected);
+        }
+    }
+
+    /// A corpus whose public pages are called what addresses are made of, with
+    /// an alias that has no letter a slug can keep.
+    fn common_addresses() -> Checked {
+        let public = "---\ntype: Class\npublic: true\n---\nx\n";
+        let k = vault(
+            VaultKind::Knowledge,
+            &[
+                (
+                    "Class",
+                    "---\ntype: Class\npublic: true\naliases: ['\u{706f}\u{53f0}']\n---\nx\n",
+                ),
+                ("http", public),
+                ("Domain", public),
+                ("Data", public),
+                ("Pages", public),
+                ("Nostr", public),
+                ("Copperwharf", public),
+                ("Quiet Lantern", "---\ntype: Class\npublic: false\n---\nx\n"),
+            ],
+        );
+        let w = vault(
+            VaultKind::Working,
+            &[("copperwharf", "---\ntype: Note\npublic: false\n---\nx\n")],
+        );
+        let links = PrivateLinks::new(&[&k, &w]);
+        check(&[&k], links, None, &AllowedNames::default(), true).unwrap()
+    }
+
+    #[test]
+    fn a_staged_page_with_a_known_address_is_still_scanned() {
+        let checked = common_addresses();
+        assert!(checked.public_slugs.iter().all(|s| can_excuse(s)));
+        assert!(!can_excuse("") && !can_excuse("-") && !can_excuse("api"));
+        for body in [
+            "The Quiet Lantern.",
+            "urn:ngm:class:open-quay\n\nThe Quiet Lantern.",
+            "[x](https://x.example/data/pages/copperwharf). The Quiet Lantern.",
+            "a//b. The Quiet Lantern.",
+            "urn:ngm:class:copperwharf and copperwharf",
+            "https://x.example/quiet-lantern/copperwharf.md",
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let file = dir.path().join("note.md");
+            std::fs::write(
+                &file,
+                format!("---\nresource: urn:ngm:class:a\n---\n{body}\n"),
+            )
+            .unwrap();
+            assert!(checked.refuse_unexpected_in(dir.path()).is_err(), "{body}");
+            std::fs::write(
+                &file,
+                "see urn:ngm:class:copperwharf and x/copperwharf.md\n",
+            )
+            .unwrap();
+            checked.refuse_unexpected_in(dir.path()).unwrap();
+        }
+    }
+
+    /// The last scan is worth what it reads. A private name is put into every
+    /// text of a real bundle, whose public pages are called what addresses are
+    /// made of: the scan must find it in all but [`MAX_BLIND_PERCENT`] of them,
+    /// and in every note page.
+    #[test]
+    #[cfg(feature = "whelk-el")]
+    fn the_last_scan_reads_nearly_every_text_it_is_given() {
+        const MAX_BLIND_PERCENT: usize = 1;
+        let repo = tempfile::tempdir().unwrap();
+        let write = |rel: &str, text: &str| {
+            let path = repo.path().join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        let vocabulary = "version: 1\nnamespace: \"urn:ngm:class:\"\ntypes:\n  Class: { owl: \"owl:Class\", required: [resource] }\nrelations:\n  is-a: { owl: \"rdfs:subClassOf\" }\n";
+        write("ontology/vocabulary.yaml", vocabulary);
+        for title in [
+            "Api",
+            "Class",
+            "Copperwharf",
+            "Data",
+            "Domain",
+            "Github",
+            "Http",
+            "Https",
+            "Nostr",
+            "Ontology",
+            "Page",
+            "Pages",
+            "Publish",
+            "W3",
+            "Working",
+        ] {
+            let slug = title.to_lowercase();
+            let parent = if title == "Class" {
+                ""
+            } else {
+                "is-a: ['[[Class]]']\n"
+            };
+            let page = format!(
+                "---\ntype: Class\ntitle: {title}\naliases: ['\u{706f}\u{53f0} {title}', '\u{706f}\u{53f0}']\npublic: true\nstatus: stable\nresource: urn:ngm:class:{slug}\n{parent}tags: [copper wharf]\n---\nSee [[Data]] and https://github.example/data/api.\n"
+            );
+            write(&format!("knowledge/{title}.md"), &page);
+        }
+        for title in ["Quiet Lantern", "Copper Wharf"] {
+            let page = format!("---\ntype: Class\ntitle: {title}\npublic: false\nstatus: stable\nresource: urn:ngm:class:{}\n---\nx\n", crate::input::slug::slugify(title));
+            write(&format!("knowledge/{title}.md"), &page);
+        }
+        let vocab = Vocabulary::from_yaml_str(vocabulary).unwrap();
+        let out = repo.path().join("www");
+        let options = crate::build::Options {
+            vault_root: repo.path().join("knowledge"),
+            out: out.clone(),
+            repo_root: repo.path().to_path_buf(),
+            with_markdown_mirror: true,
+            with_working_publish: false,
+            redact_private_links: None,
+            private_names_local_preview: false,
+            publish_out: None,
+            generated_at: None,
+            source: None,
+            stale_after: None,
+            scope: crate::build::Scope::Public,
+            certificate_out: None,
+        };
+        crate::build::run(
+            &options,
+            &crate::profile::test_estate(),
+            &vocab,
+            &crate::whelk::WhelkEl,
+        )
+        .unwrap();
+
+        let k = Vault::load(repo.path().join("knowledge"), VaultKind::Knowledge).unwrap();
+        let links = PrivateLinks::new_with(&[&k], Some(&vocab));
+        let checked = check(&[&k], links, Some(&vocab), &AllowedNames::default(), true).unwrap();
+        assert!(
+            !checked.recased.is_empty(),
+            "the fixture has an excused name"
+        );
+        let texts = written_texts(&out).unwrap();
+        let mut blind = Vec::new();
+        for (path, text, kind) in &texts {
+            for name in ["Quiet Lantern", "Copper Wharf"] {
+                let found = checked.unexpected(&format!("{text} The {name}."), *kind);
+                let found = found
+                    .iter()
+                    .any(|n| checked.names.matcher.names()[*n].name == name);
+                if !found {
+                    blind.push((path, text, name));
+                }
+            }
+        }
+        assert!(
+            texts.len() > 200,
+            "{} texts are no real bundle",
+            texts.len()
+        );
+        assert!(
+            blind.len() * 100 <= texts.len() * 2 * MAX_BLIND_PERCENT,
+            "the last scan is blind to {} of {}: {blind:?}",
+            blind.len(),
+            texts.len() * 2
+        );
+        assert!(
+            !blind.iter().any(|(path, ..)| path.ends_with(".md")),
+            "{blind:?}"
+        );
+    }
+
+    #[test]
     fn a_public_pages_title_tags_and_prose_are_read_after_references_are_removed() {
         let k = vault(
             VaultKind::Knowledge,
@@ -1436,6 +2000,7 @@ mod tests {
             found: Found::Name,
             private_pages: vec!["working/Secret".into()],
             key: None,
+            value: None,
         };
         let mut r = crate::check::validate::Report::default();
         report(&mut r, &[mention("Secret Plan"), mention("Other Secret")]);

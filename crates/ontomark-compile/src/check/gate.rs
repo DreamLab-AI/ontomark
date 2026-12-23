@@ -112,12 +112,34 @@ impl Verdict {
         self.checks.iter().all(|c| c.status != "fail")
     }
 
+    /// The verdict without what a check quotes of a private page. `names` says
+    /// whether a text names one
+    /// ([`Withholder::names_private`](private_names::Withholder::names_private)). The
+    /// private-name check quotes none by construction, and keeps its counts.
+    #[must_use]
+    pub fn withholding(mut self, names: impl Fn(&str) -> bool) -> Self {
+        for check in &mut self.checks {
+            if check.private_names.is_none() && names(&check.detail) {
+                let counted = check.detail.split_once("first: ").map_or("", |(n, _)| n);
+                check.detail = if names(counted) {
+                    WITHHELD.to_owned()
+                } else {
+                    format!("{counted}{WITHHELD}")
+                };
+            }
+        }
+        self
+    }
+
     /// `0` on pass, `1` on fail.
     #[must_use]
     pub fn exit_code(&self) -> i32 {
         i32::from(!self.passed())
     }
 }
+
+const WITHHELD: &str = "the rest names a private page and is withheld here; `ontomark conflicts`, \
+                        run locally, shows conflicts in full";
 
 const CAVEAT: &str = "A passed gate proves graph consistency only, NOT enrichment correctness.";
 

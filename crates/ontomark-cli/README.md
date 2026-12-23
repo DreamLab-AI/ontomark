@@ -103,6 +103,26 @@ Every verb takes `--json`; `--vault knowledge|working|all` selects the roles
 | `1` | A failed check (validation errors, a failing gate or conflict) or an execution error. |
 | `2` | A refusal or an invalid request: a credential on a page selected for publication, two artefacts claiming one output path, an unsatisfiable class, a definition the reasoner would not finish on, a `--scope machine` build asked for with something it cannot honour, a vault role the layout does not have, a `create`/`apply` whose guards refuse the write, or an unknown `--vault`, `--scope`, `--tier` or `--severity` value. Refusals name what they refused and write nothing. A build refused for a private name in public text, a non-boolean `public:` flag, an identity claimed by a public and a private page, `REDACTION_REFUSED`, `TURTLE_INVALID` or a context that does not match its pin exits `1`, and writes no bundle either. |
 
+## Running in CI
+
+**Set `ONTOMARK_CI=1` in every job of a CI service that sets none of the variables
+below.** ontomark refuses some things in CI, because CI publishes and keeps logs:
+`validate --show-private-names`, `build --allow-private-names-local-preview` and
+`build --no-redact-private-links`. It can only tell that it is in CI from the
+environment. On a service it does not know it behaves as on your own machine, and
+nothing warns you.
+
+It knows a service by any of these, whatever the value, empty included: `CI`,
+`CONTINUOUS_INTEGRATION`, `BUILD_NUMBER`, `GITHUB_ACTIONS`, `GITLAB_CI`,
+`BUILDKITE`, `CIRCLECI`, `JENKINS_URL`, `TEAMCITY_VERSION`, `TF_BUILD`,
+`WOODPECKER`, and `ONTOMARK_CI`. A plain cron or Kubernetes job, for example, sets
+none of them by itself. To see that a job is recognised, run
+`ontomark validate --show-private-names` in it on a corpus without private pages:
+it must stop with `does not run in CI`.
+
+A publishing job runs `ontomark gate --vault all` and then `ontomark build`, with
+none of those options. `gate` alone reads the knowledge vault only.
+
 ## What a public page publishes about a private one
 
 Release 0.16.0 does not have the rules in this section. It has no `private-set` command, no `--publication` flag, no context pins and no Turtle parse check. `ontomark --version` prints the version you run.
@@ -212,14 +232,20 @@ A refused build exits `1` and writes nothing. `validate` warns at each line.
   invisible characters, repeated spaces, a line break, percent-encoding, a
   different Unicode form, and `_` or `-` between the words do not hide a name.
   In a script without spaces between words, a name inside other text counts.
-- **Last, the files.** `build` reads back every file it is about to publish and
-  refuses (`PRIVATE_NAME_IN_OUTPUT`) on a name that the check of the pages did
-  not report or allow.
+- **Last, the files.** `build` reads back every file it is about to publish, the
+  pages for `--publish-out` included, and refuses (`PRIVATE_NAME_IN_OUTPUT`) on
+  a name that blocks and that the corpus does not allow. Two things are let
+  through: the slug of a public page (its own, or made from its title for a
+  link), and the slug or label the build makes from a public value that has the
+  name in another letter case. Only that slug or label is let through, not the
+  text around it.
 
 Some names cannot block without stopping every build. They **warn**, with a
 count, and do not block:
 
-- `PRIVATE_NAME_OTHER_CASE`: a name in another letter case.
+- `PRIVATE_NAME_OTHER_CASE`: a name in another letter case. A name that is also
+  an ordinary word (next line) is not looked for in another letter case, so it is
+  neither counted nor listed.
 - `PRIVATE_NAME_COMMON_WORD`: a name that is also an ordinary word. That is a
   name of fewer than four characters or without a letter, a word of the
   vocabulary, a slug of one word, or a one-word name of a file that is no page.
@@ -229,15 +255,21 @@ count, and do not block:
 a public repository is). To see the names, run `ontomark validate --vault all
 --show-private-names` at your own terminal. It lists every place, the warnings
 included, with the private page that has the name. The option is refused when
-standard output is not a terminal, and in CI. No other output of `validate`
-quotes a private page.
+standard output is not a terminal, and in CI. No other output of `validate` or
+`gate` quotes a private page: a message or path that holds a private name or its
+IRI is withheld. That covers a name in its own letter case, any private name
+alone in back-quotes, and the regular English plural or singular of either (`-s`,
+`-es`, `-y`/`-ies`). It does not cover other endings, irregular plurals, other
+languages, or a name in another letter case in the middle of a message.
+`ontomark conflicts` is a tool for the author and quotes private pages: do not
+run it where its output is public.
 
 For each name, rewrite the sentence, rename or publish the private page, or
 allow the name in `ontology/allowed-private-names.yaml`:
 
 ```yaml
 version: 1
-key: 0123456789abcdef0123456789abcdef   # your own random value: openssl rand -hex 32
+key: PASTE-HERE                         # the output of: openssl rand -hex 32
 allowed:
   - name: soundcheck                    # exactly this name, letter case included
     page: urn:ngm:class:soundcheck      # the private page, as --show-private-names prints it
@@ -247,11 +279,19 @@ allowed:
 
 An entry allows exactly that name, for exactly that page. A shorter private
 name inside it is still checked, and a page made later with the same name needs
-its own entry. An entry without a reason stops both commands. The list is
+its own entry. The reason is for whoever reviews the list: it needs two words or
+more that say something (`a public product`, not `ok` or `just a test`). An entry
+without one stops both commands. This refuses filler; it cannot judge a reason.
+`good reason` and `to be decided` pass, so read the list when you review it. The
+list is
 private data: keep it in a private repository. No build publishes it, and
 messages refer to an entry by its number. The generation markers record the
-number of entries and the file's SHA-256; `key` keeps others from testing
-guesses at the list against that digest.
+number of entries and the file's SHA-256, not which names were allowed.
+
+`key` keeps others from testing guesses at the list against that digest, and only
+while nobody else knows it. Generate your own, and never copy one from a document,
+a test fixture or another corpus. The example above is not a key, and a list with
+it, or with a key that follows a pattern, is refused.
 
 **Machine outputs also mask.** In every file but the staged pages, `build`
 writes `[private]` for the names that release 0.16.0 masked there (see above),
@@ -260,13 +300,14 @@ second layer: names that block never get that far, so in a published bundle it
 covers the names that only warn. An allowed name is not masked.
 
 **What a passing `gate` does not prove.** It does not find a plural or other
-inflection, an abbreviation, a misspelling, a translation, a name with other
-words between its words, the name of a folder, or a description that names
-nothing. It does not block the two warnings above. It does not read images or
-other attachments. It knows a deleted page only when `ontology/retired-pages.yaml`
-lists it, and it does not look in dot-folders such as `.trash/`. For a page
-without an IRI, an allow entry is bound to the path, so a new page at the same
-path inherits it.
+inflection, an abbreviation, a misspelling, a translation, look-alike letters, a
+name with other words between its words, or run together (`QuietLantern`), or
+split over two paragraphs or table cells, the name of a folder, or a description
+that names nothing. It does not block the two warnings above. It does not read
+images or other attachments, or their file names. It knows a deleted page only
+when `ontology/retired-pages.yaml` lists it, and it does not look in dot-folders
+such as `.trash/`. For a page without an IRI, an allow entry is bound to the
+path, so a new page at the same path inherits it.
 
 **Builds that are not for publication.** Two options build in spite of the
 names, to look at the result on your own machine:
@@ -280,10 +321,8 @@ fails under such a profile.
 This guards against mistakes, not against the operator: whoever edits the
 marker defeats it. A publishing pipeline should refuse a bundle that has no
 marker, says `"publishable": false`, or does not match the hashes its marker
-lists. CI is recognised by the variables of these services only: `CI`,
-`CONTINUOUS_INTEGRATION`, `BUILD_NUMBER`, `GITHUB_ACTIONS`, `GITLAB_CI`,
-`BUILDKITE`, `CIRCLECI`, `JENKINS_URL`, `TEAMCITY_VERSION`, `TF_BUILD` and
-`WOODPECKER`. Set `ONTOMARK_CI=1` anywhere else that publishes or keeps logs.
+lists. CI is recognised by its environment: see
+[Running in CI](#running-in-ci).
 
 Code, as the parser reads it (code spans, indented blocks and closed fenced
 blocks), is published as written, except that a wikilink to a private page and

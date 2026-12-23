@@ -98,10 +98,15 @@ fn on_a_terminal(repo: &Path, args: &[&str], ci: Option<&str>) -> (i32, String) 
     said(&c.output().expect("util-linux `script`"))
 }
 
+/// A list's `key`: invented, and no example or run of digits, which are refused.
+fn key() -> String {
+    ["1f83d9ab", "fb41bd6b", "5be0cd19", "137e2179"].concat()
+}
+
 fn allow(repo: &Path, entries: &str) {
     write(
         &repo.join(ALLOWED),
-        &format!("version: 1\nkey: 0123456789abcdef0123456789abcdef\nallowed:\n{entries}"),
+        &format!("version: 1\nkey: {}\nallowed:\n{entries}", key()),
     );
 }
 
@@ -200,15 +205,15 @@ fn an_allow_list_that_cannot_be_trusted_stops_the_gate_without_quoting_it() {
     for bad in [
         "  - { name: Quiet Lantern, page: 'urn:ngm:class:quiet-lantern', date: 2026-12-22 }\n",
         "  - { name: Quiet Lantern, page: 'urn:ngm:class:quiet-lantern', reason: ' ', date: 2026-12-22 }\n",
-        "  - { name: Quiet Lantern, page: 'urn:ngm:class:quiet-lantern', reason: ok }\n",
-        "  - { name: Quiet Lantern, reason: ok, date: 2026-12-22 }\n",
+        "  - { name: Quiet Lantern, page: 'urn:ngm:class:quiet-lantern', reason: a product }\n",
+        "  - { name: Quiet Lantern, reason: a product, date: 2026-12-22 }\n",
         "  - { name: Quiet Lantern, page: 'urn:ngm:class:quiet-lantern', reason: null, date: 2026-12-22 }\n",
         "  - { name: Quiet Lantern, page: 'urn:ngm:class:quiet-lantern', reason: , date: 2026-12-22 }\n",
-        "  - { name: Quiet Lantern, page: 'urn:ngm:class:quiet-lantern', reason: ok, date: soon }\n",
-        "  - { name: Quiet Lantern, page: 'urn:ngm:class:quiet-lantern', reason: ok, date: 2026-13-41 }\n",
-        "  - { name: ' ', page: x, reason: ok, date: 2026-12-22 }\n",
-        "  - { name: Quiet Lantern, page: 'urn:ngm:class:quiet-lantern', reason: ok, date: 2026-12-22, by: x }\n",
-        "  - { name: Quiet Lantern, page: 'urn:ngm:class:quiet-lantern', reason: ok, date: 2026-12-22 }\n  - { name: Quiet Lantern, page: 'urn:ngm:class:quiet-lantern', reason: ok, date: 2026-12-22 }\n",
+        "  - { name: Quiet Lantern, page: 'urn:ngm:class:quiet-lantern', reason: a product, date: soon }\n",
+        "  - { name: Quiet Lantern, page: 'urn:ngm:class:quiet-lantern', reason: a product, date: 2026-13-41 }\n",
+        "  - { name: ' ', page: x, reason: a product, date: 2026-12-22 }\n",
+        "  - { name: Quiet Lantern, page: 'urn:ngm:class:quiet-lantern', reason: a product, date: 2026-12-22, by: x }\n",
+        "  - { name: Quiet Lantern, page: 'urn:ngm:class:quiet-lantern', reason: a product, date: 2026-12-22 }\n  - { name: Quiet Lantern, page: 'urn:ngm:class:quiet-lantern', reason: a product, date: 2026-12-22 }\n",
         "  - [Quiet Lantern\n",
     ] {
         let repo = repo("x");
@@ -1001,4 +1006,352 @@ fn repo_with_version_2() -> tempfile::TempDir {
     let repo = repo("x");
     write(&repo.path().join(ALLOWED), "version: 2\nallowed: []\n");
     repo
+}
+
+/// A mention in another letter case is a warning. It must not take the exact
+/// name out of the last check of the written files.
+#[test]
+fn a_mention_in_another_case_does_not_hide_the_exact_name_from_the_last_check() {
+    for (body, tags) in [
+        ("The quiet lantern.", ""),
+        ("QUIET LANTERN", ""),
+        ("x", "tags: ['quiet lantern']\n"),
+    ] {
+        let made = repo(body);
+        write(
+            &made.path().join("knowledge/Open Quay.md"),
+            &class("Open Quay", true, tags, body),
+        );
+        let root = made.path().join("Quiet Lantern");
+        std::fs::create_dir_all(&root).unwrap();
+        for part in ["knowledge", "working", "ontology"] {
+            std::fs::rename(made.path().join(part), root.join(part)).unwrap();
+        }
+        let out = made.path().join("out");
+        let args = ["--profile", "generic", "build", "--out"];
+        let (code, text) = run(&root, &[&args[..], &[out.to_str().unwrap()]].concat());
+        assert_eq!(code, 1, "{body:?} {tags:?}: {text}");
+        assert!(text.contains("PRIVATE_NAME_IN_OUTPUT"), "{text}");
+        assert!(!out.exists(), "a refused build wrote a bundle");
+    }
+}
+
+/// The build writes slugs and one label in letter cases of its own. Where the
+/// public text already has the name in another case, that is no new finding.
+#[test]
+fn a_slug_made_from_a_name_in_another_case_does_not_stop_the_build() {
+    let repo = repo("x");
+    write(
+        &repo.path().join("knowledge/copper wharf.md"),
+        "---\ntype: Class\ntitle: copper wharf\nslug: cw-one\npublic: false\nstatus: stable\nresource: urn:ngm:class:cw-one\n---\nx\n",
+    );
+    write(
+        &repo.path().join("working/Copper Wharf Festival.md"),
+        "---\ntype: Class\npublic: true\nvisibility: public\nstatus: stable\nresource: urn:ngm:class:cwf\n---\nx\n",
+    );
+    let out = repo.path().join("out");
+    let (code, text) = run(
+        repo.path(),
+        &[
+            "build",
+            "--scope",
+            "machine",
+            "--out",
+            out.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(code, 0, "{text}");
+    assert!(!holding(&out, "copper-wharf-festival").is_empty());
+}
+
+/// A public page's own title is no mention, but its slug is written too, and
+/// can be the exact name of a private page.
+#[test]
+fn the_slug_of_a_public_page_may_be_a_private_file_name() {
+    let repo = repo("Beside [[Copperwharf]].");
+    write(
+        &repo.path().join("knowledge/Copperwharf.md"),
+        &class("Copperwharf", true, "", "x").replace("class:copperwharf", "class:c-one"),
+    );
+    write(
+        &repo.path().join("working/copperwharf.md"),
+        "---\ntype: Note\npublic: false\n---\nx\n",
+    );
+    for scope in [
+        &[][..],
+        &["--scope", "machine"],
+        &["--with-markdown-mirror"],
+    ] {
+        let out = repo.path().join(format!("out{}", scope.len()));
+        let args = ["build", "--out", out.to_str().unwrap()];
+        let (code, text) = run(repo.path(), &[&args[..], scope].concat());
+        assert_eq!(code, 0, "{scope:?}: {text}");
+        assert!(!holding(&out, "copperwharf").is_empty());
+    }
+}
+
+/// A link is written with a slug made from the title it names, whatever slug the
+/// public page declares. A private page with the same title can have that slug.
+#[test]
+fn the_slug_of_a_link_to_a_public_page_may_be_a_private_slug() {
+    let repo = repo("Beside [[Copper Wharf]].");
+    let public = class("Copper Wharf", true, "slug: cw-one\n", "x")
+        .replace("class:copper-wharf", "class:c-one");
+    write(&repo.path().join("knowledge/Copper Wharf.md"), &public);
+    write(
+        &repo.path().join("working/Copper Wharf.md"),
+        "---\ntype: Note\npublic: false\n---\nx\n",
+    );
+    for scope in [
+        &[][..],
+        &["--scope", "machine"],
+        &["--with-markdown-mirror"],
+    ] {
+        let out = repo.path().join(format!("out{}", scope.len()));
+        let args = ["build", "--out", out.to_str().unwrap()];
+        let (code, text) = run(repo.path(), &[&args[..], scope].concat());
+        assert_eq!(code, 0, "{scope:?}: {text}");
+        assert!(!holding(&out, "copper-wharf").is_empty());
+    }
+}
+
+/// The staged pages of `--publish-out` are written apart from the bundle, and
+/// are checked too. The site's own home page holds words that no page wrote.
+#[test]
+fn the_pages_for_publish_out_are_checked_as_written() {
+    let repo = repo("x");
+    write(
+        &repo.path().join("knowledge/Published Corpus.md"),
+        &class("Published Corpus", false, "", "x"),
+    );
+    let (out, pages) = (repo.path().join("out"), repo.path().join("site"));
+    let args = ["build", "--out", out.to_str().unwrap()];
+    let (code, text) = run(
+        repo.path(),
+        &[&args[..], &["--publish-out", pages.to_str().unwrap()]].concat(),
+    );
+    assert_eq!(code, 1, "{text}");
+    assert!(text.contains("PRIVATE_NAME_IN_OUTPUT"), "{text}");
+    assert!(text.contains("index.md"), "{text}");
+    assert!(!out.exists() && !pages.exists(), "something was written");
+}
+
+/// Plurals of a private name are withheld wherever the name is, and so is a
+/// public page's path that holds either.
+#[test]
+fn plurals_and_paths_are_withheld_by_every_verb() {
+    for (target, file) in [
+        ("Quiet Lanterns", "Quiet Lantern Talks"),
+        ("quiet lanterns", "The Quiet Lanterns Show"),
+        ("Dim Harbours", "On Dim Harbours"),
+    ] {
+        let repo = repo("x");
+        write(
+            &repo.path().join(format!("knowledge/{file}.md")),
+            &format!(
+                "---\ntype: Class\ntitle: Open Talks\npublic: true\nstatus: stable\nresource: urn:ngm:class:open-talks\nis-a: ['[[{target}]]']\nodd-key: 1\n---\nx\n"
+            ),
+        );
+        for args in [
+            &["validate", "--vault", "all"][..],
+            &["validate", "--vault", "all", "--json"],
+            &["validate", "--publication", "--strict", "--json"],
+            &["gate", "--vault", "all"],
+            &["gate", "--vault", "all", "--json"],
+            &["gate", "--tier", "full", "--publication", "--json"],
+        ] {
+            let (_, out) = run(repo.path(), args);
+            let low = out.to_lowercase();
+            assert!(
+                !low.contains("quiet lantern") && !low.contains("dim harbour"),
+                "{target} {file} {args:?}: {out}"
+            );
+        }
+        let (_, out) = run(repo.path(), &["validate", "--json"]);
+        assert!(
+            out.contains("a public page whose path holds"),
+            "{file}: {out}"
+        );
+        let (_, out) = on_a_terminal(
+            repo.path(),
+            &["validate", "--show-private-names", "--json"],
+            None,
+        );
+        assert!(out.contains(target), "{out}");
+    }
+}
+
+/// `gate` runs in CI, where its output can be public: what its other checks
+/// quote is withheld too.
+#[test]
+fn the_gate_withholds_a_private_page_that_another_check_quotes() {
+    let repo = repo("x");
+    for (a, b) in [("Quiet Lantern", "Beacon"), ("Beacon", "Quiet Lantern")] {
+        write(
+            &repo.path().join(format!("knowledge/{a}.md")),
+            &class(a, false, &format!("is-a: ['[[{b}]]']\n"), "x"),
+        );
+    }
+    for extra in [&[][..], &["--json"]] {
+        let args = [&["gate", "--tier", "full", "--publication"], extra].concat();
+        let (code, out) = run(repo.path(), &args);
+        assert_eq!(code, 1, "{out}");
+        assert!(out.contains("conflicts"), "{out}");
+        let low = out.to_lowercase();
+        assert!(
+            !low.contains("quiet-lantern") && !low.contains("beacon"),
+            "{out}"
+        );
+    }
+}
+
+/// A reason is read by whoever reviews the list, so a filler is none; and a
+/// key that is printed anywhere lets others test guesses at the list.
+#[test]
+fn a_filler_reason_and_a_known_key_stop_the_gate() {
+    let entry = |reason: &str| {
+        format!("  - {{ name: Quiet Lantern, page: 'urn:ngm:class:quiet-lantern', reason: '{reason}', date: 2026-12-22 }}\n")
+    };
+    for reason in [
+        "x",
+        "test",
+        "ok",
+        "because",
+        "test test",
+        "just a test",
+        "Quiet Lantern",
+        "a a a",
+        "see above",
+    ] {
+        let repo = repo("The Quiet Lantern.");
+        allow(repo.path(), &entry(reason));
+        let (code, out) = run(repo.path(), &["gate"]);
+        assert_eq!(code, 1, "{reason}: {out}");
+        assert!(
+            out.contains("ALLOWED_PRIVATE_NAMES_MALFORMED"),
+            "{reason}: {out}"
+        );
+        assert!(out.contains("reason"), "{reason}: {out}");
+        assert!(!out.contains("Quiet Lantern"), "{reason}: {out}");
+    }
+    for reason in [
+        "a product",
+        "an ordinary word",
+        "public since 2024",
+        "ein Produkt",
+        "\u{516c}\u{958b}\u{88fd}\u{54c1}",
+    ] {
+        let repo = repo("The Quiet Lantern.");
+        allow(repo.path(), &entry(reason));
+        let (code, out) = run(repo.path(), &["gate"]);
+        assert_eq!(code, 0, "{reason}: {out}");
+    }
+    let readme =
+        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("README.md")).unwrap();
+    let printed = readme
+        .lines()
+        .find_map(|l| l.strip_prefix("key: "))
+        .expect("the README shows a list")
+        .to_owned();
+    let digits = "0123456789abcdef";
+    for known in [
+        printed,
+        digits.repeat(2),
+        digits.to_uppercase().repeat(3),
+        "a1b2c3d4".repeat(4),
+    ] {
+        let repo = repo("The Quiet Lantern.");
+        write(
+            &repo.path().join(ALLOWED),
+            &format!("version: 1\nkey: {known}\nallowed:\n{}", entry("a product")),
+        );
+        let (code, out) = run(repo.path(), &["gate"]);
+        assert_eq!(code, 1, "{known}: {out}");
+        assert!(out.contains("openssl rand -hex 32"), "{known}: {out}");
+    }
+}
+
+/// A finding can quote a page of the vault that is not selected, or a retired
+/// one: those names are withheld too, by `validate`, `gate` and `build`.
+#[test]
+fn names_of_an_unselected_vault_and_of_retired_pages_are_withheld() {
+    let repo = repo("x");
+    write(
+        &repo.path().join("ontology/retired-pages.yaml"),
+        "version: 1\nretired:\n  - name: Velvet Anvil\n    vault: knowledge\n    retired: 2026-12-01\n",
+    );
+    for hidden in ["Dim Harbour", "Dim Harbours", "Velvet Anvil"] {
+        // The type is quoted by the finding, which is an error on a public page.
+        write(
+            &repo.path().join("knowledge/Open Talks.md"),
+            &format!(
+                "---\ntype: '{hidden}'\npublic: true\nstatus: stable\nresource: urn:ngm:class:open-talks\n---\nx\n"
+            ),
+        );
+        let out = repo.path().join("out");
+        for args in [
+            &["validate"][..],
+            &["validate", "--json"],
+            &["gate"],
+            &["gate", "--json"],
+            &["build", "--out", out.to_str().unwrap()],
+        ] {
+            let (code, text) = run(repo.path(), args);
+            assert_ne!(code, 0, "{hidden} {args:?}: {text}");
+            assert!(!text.contains(hidden), "{hidden} {args:?}: {text}");
+        }
+    }
+    // A list that cannot be read: nothing is known, so nothing is quoted.
+    write(
+        &repo.path().join("ontology/retired-pages.yaml"),
+        "version: 9\n",
+    );
+    for args in [&["validate"][..], &["validate", "--json"]] {
+        let (_, text) = run(repo.path(), args);
+        assert!(!text.contains("Velvet Anvil"), "{args:?}: {text}");
+        assert!(text.contains("cannot be read"), "{args:?}: {text}");
+    }
+}
+
+/// An address with a public page's slug in it excuses that slug, and not the
+/// rest of the text it is in.
+#[test]
+fn a_public_slug_in_a_file_does_not_hide_a_private_name_beside_it() {
+    let repo = repo("x");
+    for (title, public) in [("Published Corpus", false), ("Pages", true)] {
+        write(
+            &repo.path().join(format!("knowledge/{title}.md")),
+            &class(title, public, "", "x"),
+        );
+    }
+    let out = repo.path().join("out");
+    let (code, text) = run(repo.path(), &["build", "--out", out.to_str().unwrap()]);
+    assert_eq!(code, 1, "{text}");
+    assert!(text.contains("PRIVATE_NAME_IN_OUTPUT"), "{text}");
+    assert!(text.contains("index.md"), "{text}");
+    assert!(!out.exists(), "a refused build wrote a bundle");
+}
+
+/// A private page's IRI says which page it is, even where it holds no name.
+#[test]
+fn the_iri_of_a_private_page_is_withheld_from_messages() {
+    let repo = repo("x");
+    write(
+        &repo.path().join("knowledge/Velvet Anvil.md"),
+        &class("Velvet Anvil", false, "", "x").replace("class:velvet-anvil", "class:n7"),
+    );
+    write(
+        &repo.path().join("knowledge/Open Talks.md"),
+        "---\ntype: 'urn:ngm:class:n7'\npublic: true\nstatus: stable\nresource: urn:ngm:class:open-talks\n---\nx\n",
+    );
+    for args in [
+        &["validate"][..],
+        &["validate", "--json"],
+        &["gate"],
+        &["gate", "--json"],
+    ] {
+        let (code, text) = run(repo.path(), args);
+        assert_ne!(code, 0, "{args:?}: {text}");
+        assert!(!text.contains("class:n7"), "{args:?}: {text}");
+    }
 }

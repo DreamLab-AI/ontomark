@@ -10,7 +10,7 @@
 //! ```yaml
 //! # ontology/allowed-private-names.yaml: PRIVATE. Never staged, published or logged.
 //! version: 1
-//! key: 0123456789abcdef0123456789abcdef   # your own random value: openssl rand -hex 32
+//! key: PASTE-HERE                         # the output of: openssl rand -hex 32
 //! allowed:
 //!   - name: soundcheck                    # exactly this name, letter case included
 //!     page: urn:ngm:class:soundcheck      # the private page that has it
@@ -27,7 +27,9 @@
 //!
 //! The generation markers say that a list was used, how many entries it has
 //! and the SHA-256 of the file. `key` is there so that nobody can test a guess
-//! at the list against that digest; it is required once there is an entry.
+//! at the list against that digest; it is required once there is an entry. It
+//! does that only while nobody else knows it, so make your own: a copied key, or
+//! one that follows a pattern, is no protection. Patterns are refused.
 //!
 //! The file says which private pages exist, so it is private data. It lives in
 //! the corpus, no build stages it, and nothing printed quotes it: an entry is
@@ -110,8 +112,9 @@ pub enum AllowedNamesError {
     /// There are entries and no usable `key`.
     #[error(
         "ALLOWED_PRIVATE_NAMES_MALFORMED: {ALLOWED_FILE} needs a `key` of at least {KEY_LEN} \
-         random hexadecimal digits (`openssl rand -hex 32`), so that the digest in the published \
-         marker cannot be used to test guesses at the list"
+         random hexadecimal digits of your own (`openssl rand -hex 32`), not an example and not a \
+         pattern, so that the digest in the published marker cannot be used to test guesses at \
+         the list"
     )]
     NoKey,
     /// An entry cannot be used.
@@ -136,12 +139,7 @@ impl AllowedNames {
             return Err(AllowedNamesError::Malformed(0));
         }
         let key = list.key.as_deref().unwrap_or_default();
-        let digits: std::collections::HashSet<char> = key.chars().collect();
-        if !list.allowed.is_empty()
-            && (key.len() < KEY_LEN
-                || !key.chars().all(|c| c.is_ascii_hexdigit())
-                || digits.len() < 6)
-        {
+        if !list.allowed.is_empty() && !is_random_key(key) {
             return Err(AllowedNamesError::NoKey);
         }
         let mut seen = std::collections::HashSet::new();
@@ -150,8 +148,9 @@ impl AllowedNames {
                 "has an empty name, or one with white space around it"
             } else if e.page.trim().is_empty() || e.page.trim() != e.page {
                 "has an empty page, or one with white space around it"
-            } else if !is_reason(&e.reason) {
-                "has no reason"
+            } else if !is_reason(&e.reason, &e.name) {
+                "has no usable reason: say in two words or more why the name may be public, as in \
+                 `a public product`"
             } else if !is_date(&e.date) {
                 "has a date that is not a calendar date, YYYY-MM-DD"
             } else if !seen.insert((e.name.as_str(), e.page.as_str())) {
@@ -180,13 +179,117 @@ impl AllowedNames {
     }
 }
 
-/// Some letter or digit, and not a word YAML writers use for "nothing". (`~`,
-/// `null` and an empty value read as the text `null` or as nothing, by where
-/// they stand.)
-fn is_reason(s: &str) -> bool {
-    s.contains(char::is_alphanumeric)
-        && !["null", "none", "nil", "n/a", "na", "todo", "tbd"]
-            .contains(&s.trim().to_lowercase().as_str())
+/// At least [`KEY_LEN`] hexadecimal digits that could be random: not a block
+/// that repeats, and no run of eight digits that count up or down, which every
+/// written example is.
+fn is_random_key(key: &str) -> bool {
+    let Some(digits) = key
+        .chars()
+        .map(|c| c.to_digit(16))
+        .collect::<Option<Vec<u32>>>()
+    else {
+        return false;
+    };
+    let n = digits.len();
+    let distinct: std::collections::HashSet<&u32> = digits.iter().collect();
+    let repeats = (1..=n / 2).any(|p| digits.iter().zip(&digits[p..]).all(|(a, b)| a == b));
+    let counts = |step: u32| {
+        digits
+            .windows(8)
+            .any(|w| w.windows(2).all(|d| (d[0] + step) % 16 == d[1]))
+    };
+    n >= KEY_LEN && distinct.len() >= 6 && !repeats && !counts(1) && !counts(15)
+}
+
+/// Words that say nothing about why a name may be public.
+const FILLER: &[&str] = &[
+    "a",
+    "above",
+    "allow",
+    "allowed",
+    "an",
+    "and",
+    "any",
+    "as",
+    "asdf",
+    "because",
+    "below",
+    "blah",
+    "dummy",
+    "entry",
+    "example",
+    "filler",
+    "fine",
+    "fix",
+    "foo",
+    "bar",
+    "for",
+    "is",
+    "it",
+    "just",
+    "later",
+    "n",
+    "na",
+    "name",
+    "nil",
+    "no",
+    "none",
+    "not",
+    "now",
+    "null",
+    "ok",
+    "okay",
+    "placeholder",
+    "please",
+    "reason",
+    "same",
+    "see",
+    "so",
+    "some",
+    "tbc",
+    "tbd",
+    "temp",
+    "temporary",
+    "test",
+    "testing",
+    "tests",
+    "that",
+    "the",
+    "this",
+    "to",
+    "todo",
+    "wip",
+    "x",
+    "xx",
+    "xxx",
+    "yes",
+];
+
+/// `true` when `reason` can tell a reviewer something: two different words or
+/// more, one of which is neither a [`FILLER`] nor a word of the name itself. In
+/// a script without spaces between words, two different characters are enough.
+/// Whether the reason is a good one is for the reviewer.
+fn is_reason(reason: &str, name: &str) -> bool {
+    let words = |s: &str| -> std::collections::HashSet<String> {
+        s.to_lowercase()
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .map(str::to_owned)
+            .collect()
+    };
+    let (said, of_name) = (words(reason), words(name));
+    let unspaced: std::collections::HashSet<char> = reason
+        .chars()
+        .filter(|c| crate::check::published_text::unspaced(*c) && !name.contains(*c))
+        .collect();
+    unspaced.len() >= 2
+        || (said.len() >= 2
+            && said.iter().any(|w| {
+                w.chars().count() >= 3
+                    && w.contains(char::is_alphabetic)
+                    && !FILLER.contains(&w.as_str())
+                    && !of_name.contains(w)
+            }))
 }
 
 /// `YYYY-MM-DD`, and a day that month has.
@@ -214,7 +317,7 @@ mod tests {
         }
     }
 
-    const KEY: &str = "0123456789abcdef0123456789abcdef";
+    const KEY: &str = concat!("1f83d9ab", "fb41bd6b", "5be0cd19", "137e2179");
 
     fn parse(entry: &str) -> Result<AllowedNames, AllowedNamesError> {
         AllowedNames::parse(&format!(
@@ -224,7 +327,7 @@ mod tests {
 
     #[test]
     fn a_debug_print_withholds_the_names() {
-        let list = parse("name: Quiet Lantern, page: working/x, reason: r, date: 2026-12-22");
+        let list = parse("name: Quiet Lantern, page: working/x, reason: a lamp, date: 2026-12-22");
         assert!(!format!("{:?}", list.unwrap()).contains("Lantern"));
     }
 
@@ -251,8 +354,8 @@ mod tests {
 
     #[test]
     fn an_entry_names_its_page_and_only_version_1_is_read() {
-        assert!(parse("name: Quiet Lantern, reason: r, date: 2026-12-22").is_err());
-        assert!(parse("name: Quiet Lantern, page: '', reason: r, date: 2026-12-22").is_err());
+        assert!(parse("name: Quiet Lantern, reason: a lamp, date: 2026-12-22").is_err());
+        assert!(parse("name: Quiet Lantern, page: '', reason: a lamp, date: 2026-12-22").is_err());
         for text in ["version: 2\nallowed: []\n", "allowed: []\n", "version: 0\n"] {
             assert!(AllowedNames::parse(text).is_err(), "{text}");
         }
@@ -261,17 +364,37 @@ mod tests {
 
     #[test]
     fn entries_need_a_random_key() {
-        let entry = "allowed:\n  - {name: A, page: p, reason: r, date: 2026-12-22}\n";
+        let entry = "allowed:\n  - {name: A, page: p, reason: a lamp, date: 2026-12-22}\n";
         for key in [
             "",
             "key: abc\n",
             "key: '00000000000000000000000000000000'\n",
+            "key: PASTE-HERE\n",
         ] {
             assert_eq!(
                 AllowedNames::parse(&format!("version: 1\n{key}{entry}")).unwrap_err(),
                 AllowedNamesError::NoKey,
                 "{key}"
             );
+        }
+    }
+
+    #[test]
+    fn a_key_with_a_pattern_is_not_random() {
+        assert!(is_random_key(KEY) && is_random_key(&KEY.to_uppercase()));
+        let up = "0123456789abcdef";
+        let down: String = up.chars().rev().collect();
+        for known in [
+            KEY[1..].to_owned(),
+            KEY.repeat(2),
+            up.repeat(2),
+            down.repeat(3),
+            format!("{}{up}", &KEY[..16]),
+            format!("{}{down}", &KEY[..16]),
+            "a1b2c3".repeat(6),
+            format!("{}g", &KEY[1..]),
+        ] {
+            assert!(!is_random_key(&known), "{known}");
         }
     }
 

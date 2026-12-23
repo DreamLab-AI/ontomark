@@ -202,6 +202,15 @@ pub struct PublishedSummary {
 }
 
 impl Report {
+    /// Withhold every message and path from redacted output: for when it cannot
+    /// be known what they quote.
+    pub fn withhold_all(&mut self) {
+        for issue in &mut self.issues {
+            issue.message_names_private = true;
+            issue.path_names_private = true;
+        }
+    }
+
     /// What `api/validation-report.json` publishes of this report.
     #[must_use]
     pub fn published_summary(&self) -> PublishedSummary {
@@ -981,17 +990,13 @@ pub fn validate_with(
             );
             // Any other finding on a public page can quote a private page: a
             // link target, a title. Redacted output leaves such a text out.
-            for issue in &mut report.issues {
-                issue.message_names_private = matcher.named_in(&issue.message);
-                issue.path_names_private = matcher.named_in(&issue.path);
-            }
+            // This knows the vaults it was given; a caller with the whole corpus
+            // marks more.
+            crate::check::private_names::Withholder::over(matcher, links).mark(&mut report);
         }
         // Fail closed: nothing is known of what the findings quote.
         Err(e) => {
-            for issue in &mut report.issues {
-                issue.message_names_private = true;
-                issue.path_names_private = true;
-            }
+            report.withhold_all();
             report.push(
                 "",
                 Severity::Warning,
