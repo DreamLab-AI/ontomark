@@ -1450,6 +1450,11 @@ fn unescape_turtle(text: &str) -> String {
     out
 }
 
+/// What [`Checked::parted`] puts at the edge of a slug. It ends a word, as any
+/// character that is no letter or digit does, and is not punctuation, which
+/// could make or end emphasis. No text has a use for it: it is a private one.
+const SEPARATOR: char = '\u{e000}';
+
 /// `text` with a `0` for each of `places`, which are in order and apart.
 /// Something stands there still, so its neighbours do not meet.
 fn without(text: &str, places: &[Range<usize>]) -> String {
@@ -1464,21 +1469,21 @@ fn without(text: &str, places: &[Range<usize>]) -> String {
     out
 }
 
-/// Where `apart` has a `separator` that `whole` does not, as places in `whole`.
+/// Where `apart` has a [`SEPARATOR`] that `whole` does not, as places in `whole`.
 /// `None` when they differ in anything else.
-fn separated(whole: &str, apart: &str, separator: char) -> Option<Vec<usize>> {
+fn separated(whole: &str, apart: &str) -> Option<Vec<usize>> {
     let mut apart = apart.chars();
     let mut out = Vec::new();
     for (at, c) in whole.char_indices() {
         loop {
             match apart.next()? {
                 next if next == c => break,
-                next if next == separator => out.push(at),
+                SEPARATOR => out.push(at),
                 _ => return None,
             }
         }
     }
-    apart.all(|c| c == separator).then_some(out)
+    apart.all(|c| c == SEPARATOR).then_some(out)
 }
 
 impl Checked {
@@ -1487,19 +1492,20 @@ impl Checked {
     /// text ([`Checked::known_places`]) is taken out, and the rest is read again.
     /// A name that lies across the edge of such a place is not excused by it.
     fn unexpected(&self, text: &str, kind: Kind) -> Vec<usize> {
-        let blocking = |text: &str| -> BTreeSet<usize> {
-            let hits = self.names.matcher.hits(&readings(text, 1, kind));
+        let blocking = |text: &Readings| -> BTreeSet<usize> {
+            let hits = self.names.matcher.hits(text);
             let hits = hits.into_iter().filter(|h| h.found == Found::Name);
             hits.map(|h| h.name).collect()
         };
-        blocking(text)
+        let whole = readings(text, 1, kind);
+        blocking(&whole)
             .into_iter()
             .filter(|name| !self.permitted.contains(name))
             .filter(|name| {
                 let places = self.known_places(*name, text);
                 places.is_empty()
-                    || blocking(&without(text, &places)).contains(name)
-                    || self.crosses_an_edge(*name, text, kind, &places)
+                    || blocking(&readings(&without(text, &places), 1, kind)).contains(name)
+                    || self.crosses_an_edge(*name, (text, &whole), kind, &places)
             })
             .collect()
     }
@@ -1509,7 +1515,7 @@ impl Checked {
     fn crosses_an_edge(
         &self,
         name: usize,
-        text: &str,
+        (text, whole): (&str, &Readings),
         kind: Kind,
         places: &[Range<usize>],
     ) -> bool {
@@ -1517,23 +1523,15 @@ impl Checked {
         if matches!(places, [place] if *place == (0..text.len())) {
             return false;
         }
-        // One that is in the name could be taken for a part of it. Each of these
-        // ends a word and leaves Markdown and addresses as they are.
-        let key = &self.names.matcher.names()[name].key;
-        let Some(separator) = ['/', '?', ';'].into_iter().find(|c| !key.contains(*c)) else {
+        // It could not be told from the name's own.
+        if self.names.matcher.names()[name].key.contains(SEPARATOR) {
             return true;
-        };
+        }
         let edges: Vec<usize> = places.iter().flat_map(|p| [p.start, p.end]).collect();
-        self.parted(
-            name,
-            (text, &readings(text, 1, kind)),
-            kind,
-            separator,
-            &edges,
-        )
+        self.parted(name, (text, whole), kind, &edges)
     }
 
-    /// `true` when a `separator` at one of `edges` parts a `name` that a reading
+    /// `true` when a [`SEPARATOR`] at one of `edges` parts a `name` that a reading
     /// of `text` shows. A separator can also bring a match back, so to count
     /// them is not enough: where it stands in the reading decides.
     fn parted(
@@ -1541,14 +1539,13 @@ impl Checked {
         name: usize,
         (text, whole): (&str, &Readings),
         kind: Kind,
-        separator: char,
         edges: &[usize],
     ) -> bool {
         let mut apart = String::with_capacity(text.len() + edges.len());
         let mut done = 0;
         for edge in edges {
             apart.push_str(&text[done..*edge]);
-            apart.push(separator);
+            apart.push(SEPARATOR);
             done = *edge;
         }
         apart.push_str(&text[done..]);
@@ -1568,7 +1565,7 @@ impl Checked {
             if found.is_empty() {
                 continue;
             }
-            if let Some(at) = separated(&whole.text, &apart.text, separator) {
+            if let Some(at) = separated(&whole.text, &apart.text) {
                 let inside = |m: &Range<usize>| {
                     let next = at.partition_point(|at| *at <= m.start);
                     at.get(next).is_some_and(|at| *at < m.end)
@@ -1582,13 +1579,13 @@ impl Checked {
                 return true;
             }
         }
-        // A separator changed more, as where it ends emphasis: fewer at a time,
+        // A separator changed more, as where it stands between a letter and its accent: fewer at a time,
         // and for one alone the number of matches decides.
         unclear && {
             let (first, second) = edges.split_at(edges.len() / 2);
             [first, second]
                 .into_iter()
-                .any(|edges| self.parted(name, (text, whole), kind, separator, edges))
+                .any(|edges| self.parted(name, (text, whole), kind, edges))
         }
     }
 

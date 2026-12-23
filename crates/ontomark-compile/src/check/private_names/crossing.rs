@@ -215,28 +215,33 @@ fn a_match_that_a_separator_brings_back_hides_no_name() {
             look("wharfs wharf", &["Old Wharfs Wharf"], &text, kinds);
         }
     }
-    // A separator at the start of this slug ends the emphasis too.
+    // A separator that is punctuation would end the emphasis here.
     let text = "see wh**arf-pier-old-wharf-pier.md**";
     look("wharf pier", &["Arf Pier Old Wharf Pier"], text, &marked);
     let text = "see /wharf-pier-old-wharf <b>pier</b> and <i></old-wharf-pier>";
     let titles = ["Wharf Pier Old Wharf", "Old Wharf Pier"];
     look("wharf pier", &titles, text, &marked);
+    // A separator here also keeps the hyphen from being read as a space.
+    let text = "see pier-\u{200b}wharf-old-pier-wharf.md";
+    look("pier wharf", &["Wharf Old Pier Wharf"], text, &plain);
     assert!(missed.is_empty(), "missed:\n{}", missed.join("\n"));
 }
 
-/// Such a name leaves no separator that it does not have.
+/// Neither the marks in a name nor the character that the scan itself puts at
+/// an edge lets the name through there.
 #[test]
-fn a_name_with_every_separator_in_it_is_let_through_only_as_a_whole_label() {
+fn a_name_with_marks_in_it_is_let_through_only_as_a_whole_label() {
     let name = "What/why? a; b";
     let checked = site(&[name], &["Guide"], &["what/why? a; b"]);
     for kind in [Kind::Plain, Kind::Value] {
         assert!(!finds(&checked, name, name, kind), "{kind:?}");
     }
-    let name = "wharf/?;pier";
-    let checked = wharves(&[name]);
-    for kind in [Kind::Plain, Kind::Value, Kind::Markdown] {
-        let text = "see /wharf-pier-old-wharf/?;pier";
-        assert!(finds(&checked, name, text, kind), "{kind:?}");
+    for name in ["wharf/?;pier", "wharf\u{e000}pier"] {
+        let checked = wharves(&[name]);
+        let text = format!("see /wharf-pier-old-{name}");
+        for kind in [Kind::Plain, Kind::Value, Kind::Markdown] {
+            assert!(finds(&checked, name, &text, kind), "{text:?} {kind:?}");
+        }
     }
 }
 
@@ -492,7 +497,7 @@ fn marked() -> impl Strategy<Value = Vec<Piece>> {
         4 => slug.clone().prop_map(|s| vec![Piece::plain(&format!("/{s}"))]),
         1 => slug.clone().prop_map(|s| vec![Piece::plain(&format!(" {s}.md"))]),
         3 => coded.prop_map(|c| vec![c]),
-        // A separator at the start of the slug can end the emphasis.
+        // Here the slug's first letter decides whether this is emphasis.
         1 => (slug.clone(), around.clone()).prop_map(|(s, (open, close))| {
             let file = Piece::plain(&format!("{s}.md"));
             vec![Piece::markup(open), file, Piece::markup(close)]
