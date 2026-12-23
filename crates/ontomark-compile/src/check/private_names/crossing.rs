@@ -7,7 +7,6 @@
 //! first lies inside one of the second.
 
 use std::cell::Cell;
-use std::ops::Range;
 
 use proptest::prelude::*;
 use proptest::test_runner::TestRunner;
@@ -16,17 +15,18 @@ use super::tests::vault;
 use super::*;
 use crate::input::page::VaultKind;
 
-const TITLES: [&str; 6] = [
+const TITLES: [&str; 7] = [
     "Wharf Pier Old Wharf",
     "Wharf Old Pier Wharf",
     "Wharf0 Old Wharf",
     "Old Wharf Pier Old Wharf",
     "Pier Wharf",
     "Pier",
+    "Old Wharf0 Wharf",
 ];
 
 /// Names of one, two, three and four words, and with a `/` or a `:` in them.
-const NAMES: [&str; 9] = [
+const NAMES: [&str; 10] = [
     "wharf",
     "pier",
     "wharf pier",
@@ -36,26 +36,28 @@ const NAMES: [&str; 9] = [
     "wharf/pier",
     "wharf/ pier",
     "wharf :0",
+    "wharf0 wharf",
 ];
 
 /// Public pages whose slugs hold and touch the words of the private `names`.
 fn wharves(names: &[&str]) -> Checked {
-    let titles = [
-        "Wharf Pier Old Wharf",
-        "Wharf Old Pier Wharf",
-        "Wharf0 Old Wharf",
-        "Old Wharf Pier Old Wharf",
-        "Pier Wharf",
-        "Pier",
-    ];
-    let page = |public: bool| format!("---\ntype: Class\npublic: {public}\n---\nx\n");
-    let k = vault(
-        VaultKind::Knowledge,
-        &titles
-            .map(|t| (t, page(true)))
-            .each_ref()
-            .map(|(t, p)| (*t, p.as_str())),
-    );
+    site(names, &TITLES, &[])
+}
+
+/// Public pages with these `titles`, the first with the `tags`, beside private
+/// pages with these `names`.
+fn site(names: &[&str], titles: &[&str], tags: &[&str]) -> Checked {
+    let pages: Vec<(&str, String)> = titles
+        .iter()
+        .enumerate()
+        .map(|(i, title)| {
+            let tags = if i == 0 { tags } else { &[] };
+            let page = format!("---\ntype: Class\npublic: true\ntags: {tags:?}\n---\nx\n");
+            (*title, page)
+        })
+        .collect();
+    let pages: Vec<(&str, &str)> = pages.iter().map(|(t, p)| (*t, p.as_str())).collect();
+    let k = vault(VaultKind::Knowledge, &pages);
     let private: Vec<Page> = names
         .iter()
         .enumerate()
@@ -177,6 +179,74 @@ fn a_name_across_the_edge_of_a_public_slug_is_found() {
     }
 }
 
+/// What stands behind a slug can hide the slug's own match from the scan. A
+/// separator there brings it back, which must not make up for a name across an
+/// edge, whether of another slug or of the same one.
+#[test]
+fn a_match_that_a_separator_brings_back_hides_no_name() {
+    let mut missed = Vec::new();
+    let mut look = |name: &str, titles: &[&str], text: &str, kinds: &[Kind]| {
+        let checked = site(&[name], titles, &[]);
+        for kind in kinds {
+            if !finds(&checked, name, text, *kind) {
+                missed.push(format!("{text:?} {kind:?}"));
+            }
+        }
+    };
+    let plain = [Kind::Plain, Kind::Value, Kind::Markdown];
+    let marked = [Kind::Value, Kind::Markdown];
+    for (tail, kinds) in [
+        ("\u{200b}s", &plain[..]),
+        ("\u{301}", &plain),
+        ("%73", &plain),
+        ("%C3%A9", &plain),
+        ("**s**", &marked),
+        ("<b>s</b>", &marked),
+        ("[s](x)", &marked),
+    ] {
+        let titles = ["Wharf Pier Old Wharf", "Old Wharf Pier"];
+        let text = format!("see /wharf-pier-old-wharf pier and /old-wharf-pier{tail}");
+        look("wharf pier", &titles, &text, kinds);
+        let text = format!("see /old-wharf-pier{tail} and /wharf-pier-old-wharf pier");
+        look("wharf pier", &titles, &text, kinds);
+        if tail.contains('s') {
+            // `wharfs wharf` is in the slug and, with the `s`, across its end.
+            let text = format!("see /old-wharfs-wharf{tail} wharf");
+            look("wharfs wharf", &["Old Wharfs Wharf"], &text, kinds);
+        }
+    }
+    let text = "see /wharf-pier-old-wharf <b>pier</b> and <i></old-wharf-pier>";
+    let titles = ["Wharf Pier Old Wharf", "Old Wharf Pier"];
+    look("wharf pier", &titles, text, &marked);
+    assert!(missed.is_empty(), "missed:\n{}", missed.join("\n"));
+}
+
+/// Such a name leaves no separator that it does not have.
+#[test]
+fn a_name_with_every_separator_in_it_is_let_through_only_as_a_whole_label() {
+    let name = "What/why? a; b";
+    let checked = site(&[name], &["Guide"], &["what/why? a; b"]);
+    for kind in [Kind::Plain, Kind::Value] {
+        assert!(!finds(&checked, name, name, kind), "{kind:?}");
+    }
+    let name = "wharf/?;pier";
+    let checked = wharves(&[name]);
+    for kind in [Kind::Plain, Kind::Value, Kind::Markdown] {
+        let text = "see /wharf-pier-old-wharf/?;pier";
+        assert!(finds(&checked, name, text, kind), "{kind:?}");
+    }
+}
+
+/// Another letter case is a warning, across an edge as anywhere.
+#[test]
+fn a_name_in_another_letter_case_across_an_edge_does_not_block() {
+    let checked = wharves(&["wharf pier"]);
+    for kind in [Kind::Plain, Kind::Value, Kind::Markdown] {
+        let text = "see /wharf-pier-old-wharf Pier";
+        assert!(!finds(&checked, "wharf pier", text, kind), "{kind:?}");
+    }
+}
+
 /// Each place of `name` as whole words. A space in the name is white space in
 /// the text, or, between two words, hyphens and underscores.
 fn places_of(name: &str, text: &[char]) -> Vec<Range<usize>> {
@@ -262,22 +332,105 @@ fn slugs_in(name: &str, text: &[char]) -> Vec<Range<usize>> {
     out
 }
 
-/// Whether the scan must report `name` in `text`, and whether it is only there
-/// across the edge of a slug.
-fn expected(name: &str, text: &str) -> (bool, bool) {
-    let text: Vec<char> = text.chars().collect();
-    let slugs = slugs_in(name, &text);
-    let mut outside = places_of(name, &text);
-    outside.retain(|p| !slugs.iter().any(|s| s.start <= p.start && p.end <= s.end));
-    let touches = |p: &Range<usize>| slugs.iter().any(|s| s.start < p.end && p.start < s.end);
-    (
-        !outside.is_empty(),
-        !outside.is_empty() && outside.iter().all(touches),
-    )
+/// One piece of a text: how the source writes it, and what is left of it when
+/// its `%XX` is decoded and when its markup is gone. The generator knows both,
+/// so the slow check needs no parser.
+#[derive(Debug, Clone)]
+struct Piece {
+    source: String,
+    decoded: String,
+    shown: String,
+}
+
+impl Piece {
+    fn new(source: &str, decoded: &str, shown: &str) -> Self {
+        let [source, decoded, shown] = [source, decoded, shown].map(str::to_owned);
+        Self {
+            source,
+            decoded,
+            shown,
+        }
+    }
+
+    fn plain(text: &str) -> Self {
+        Self::new(text, text, text)
+    }
+
+    fn markup(source: &str) -> Self {
+        Self::new(source, source, "")
+    }
+}
+
+/// What the scan must do with a name in a text.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Expected {
+    LetThrough,
+    /// `across`: it is there only across the edge of a slug.
+    Refuse {
+        across: bool,
+    },
+    /// The known limit of ADR-OM-014: the `0` that the scan leaves for a slug
+    /// that ends in a hyphen joins the word behind it.
+    Either,
+}
+
+fn expected(name: &str, pieces: &[Piece], kind: Kind) -> Expected {
+    // Each reading's characters, with the place in the source of each.
+    let (mut source, mut decoded, mut shown) = (Vec::new(), Vec::new(), Vec::new());
+    for piece in pieces {
+        let start = source.len();
+        source.extend(piece.source.chars());
+        for (reading, text) in [(&mut decoded, &piece.decoded), (&mut shown, &piece.shown)] {
+            for (i, c) in text.chars().enumerate() {
+                let own = *text == piece.source;
+                reading.push((c, start + if own { i } else { 0 }));
+            }
+        }
+    }
+    if kind == Kind::Markdown {
+        // As written, a line ends every name; as rendered, it is a space.
+        for (c, _) in &mut decoded {
+            if *c == '\n' {
+                *c = '\0';
+            }
+        }
+    }
+    let slugs = slugs_in(name, &source);
+    let mut outside = Vec::new();
+    let readings = if kind == Kind::Plain {
+        vec![decoded]
+    } else {
+        vec![decoded, shown]
+    };
+    for reading in readings {
+        let text: Vec<char> = reading.iter().map(|(c, _)| *c).collect();
+        for place in places_of(name, &text) {
+            let at: Vec<usize> = reading[place].iter().map(|(_, at)| *at).collect();
+            if !slugs.iter().any(|s| at.iter().all(|i| s.contains(i))) {
+                outside.push(at);
+            }
+        }
+    }
+    let across = |at: &Vec<usize>| slugs.iter().any(|s| at.iter().any(|i| s.contains(i)));
+    let joined = |at: &Vec<usize>| {
+        slugs.iter().any(|s| {
+            let from = source[s.end..at[0].max(s.end)].iter().collect::<String>();
+            source[s.end - 1] == '-' && at[0] >= s.end && !from.contains(char::is_whitespace)
+        })
+    };
+    if outside.is_empty() {
+        Expected::LetThrough
+    } else if outside.iter().all(joined) {
+        Expected::Either
+    } else {
+        Expected::Refuse {
+            across: outside.iter().all(across),
+        }
+    }
 }
 
 /// The words of the names, what stands between words, and whole slugs.
-fn text() -> impl Strategy<Value = String> {
+fn plain() -> impl Strategy<Value = Vec<Piece>> {
     let word = prop::sample::select(vec!["wharf", "pier", "old", "wharf0", "0", "x"]);
     let mark = prop::sample::select(vec![
         " ", " ", " ", "-", "_", "/", "/ ", ":", " :", "#", "?", ".", ". ", ".md ", "\n", "  ",
@@ -304,7 +457,65 @@ fn text() -> impl Strategy<Value = String> {
         1 => address,
         3 => beside,
     ];
-    prop::collection::vec(piece, 1..8).prop_map(|pieces| pieces.concat())
+    prop::collection::vec(piece, 1..8).prop_map(|pieces| vec![Piece::plain(&pieces.concat())])
+}
+
+/// Words and slugs among emphasis, tags, links, entities, `%XX` and characters
+/// that are not seen, each of which can hide a match or bring two words together.
+fn marked() -> impl Strategy<Value = Vec<Piece>> {
+    let word = prop::sample::select(vec!["wharf", "pier", "old", "wharf0", "0", "s"]);
+    let slug = prop::sample::select(TITLES.map(|t| t.to_lowercase().replace(' ', "-")).to_vec());
+    let mark = prop::sample::select(vec![
+        " ", " ", " ", "-", ", ", "/", "/ ", " :", "?", ".md ", " and ",
+    ]);
+    let coded = prop::sample::select(vec![
+        Piece::new("%20", " ", "%20"),
+        Piece::new("%2D", "-", "%2D"),
+        Piece::new("%30", "0", "%30"),
+        Piece::new("%73", "s", "%73"),
+        Piece::new("&nbsp;", "&nbsp;", " "),
+        Piece::new("\u{200b}", "", ""),
+        Piece::new("\u{200b}", "", ""),
+    ]);
+    let around = prop::sample::select(vec![
+        ("*", "*"),
+        ("**", "**"),
+        ("<b>", "</b>"),
+        ("<i>", "</i>"),
+    ]);
+    let piece = prop_oneof![
+        4 => word.clone().prop_map(|w| vec![Piece::plain(w)]),
+        4 => mark.prop_map(|m| vec![Piece::plain(m)]),
+        4 => slug.clone().prop_map(|s| vec![Piece::plain(&format!("/{s}"))]),
+        1 => slug.clone().prop_map(|s| vec![Piece::plain(&format!(" {s}.md"))]),
+        3 => coded.prop_map(|c| vec![c]),
+        // A separator at the start of the slug can end the emphasis.
+        1 => (slug.clone(), around.clone()).prop_map(|(s, (open, close))| {
+            let file = Piece::plain(&format!("{s}.md"));
+            vec![Piece::markup(open), file, Piece::markup(close)]
+        }),
+        2 => (word.clone(), around).prop_map(|(w, (open, close))| {
+            vec![Piece::markup(open), Piece::plain(w), Piece::markup(close)]
+        }),
+        1 => (word.clone(), slug).prop_map(|(w, s)| {
+            let address = Piece::markup(&format!("](/{s})"));
+            vec![Piece::markup("["), Piece::plain(w), address]
+        }),
+        // A word first, so that the line begins no block of its own.
+        1 => word.prop_map(|w| vec![Piece::new("\n", "\n", " "), Piece::plain(w)]),
+    ];
+    prop::collection::vec(piece, 2..9).prop_map(|groups| {
+        let mut out = vec![Piece::plain("x ")];
+        for group in groups {
+            // Two runs of `*` side by side would be one run.
+            let star = |p: Option<&Piece>| p.is_some_and(|p| p.source.starts_with('*'));
+            if star(out.last()) && star(group.first()) {
+                out.push(Piece::plain(" "));
+            }
+            out.extend(group);
+        }
+        out
+    })
 }
 
 /// Over the same few thousand cases every time, or, for
@@ -313,30 +524,52 @@ fn text() -> impl Strategy<Value = String> {
 fn the_scan_and_a_slow_count_agree_on_names_beside_slugs() {
     let checked = NAMES.map(|name| (name, wharves(&[name])));
     let mut config = crate::build::redact::conservation::config();
-    config.cases = config.cases.max(5_000);
+    config.cases = config.cases.max(10_000);
     let cases = config.cases as usize;
-    let (refused, crossing) = (Cell::new(0_usize), Cell::new(0_usize));
+    let kinds = prop::sample::select(vec![Kind::Plain, Kind::Value, Kind::Markdown]);
+    let texts = prop_oneof![
+        plain().prop_map(|pieces| (Kind::Plain, pieces)),
+        (kinds, marked()),
+    ];
+    let [refused, crossing, either] = [(); 3].map(|()| Cell::new(0_usize));
+    let one_more = |count: &Cell<usize>| count.set(count.get() + 1);
     TestRunner::new(config)
-        .run(&(0..NAMES.len(), text()), |(i, text)| {
+        .run(&(0..NAMES.len(), texts), |(i, (kind, pieces))| {
             let (name, checked) = &checked[i];
-            let (refuse, only_across) = expected(name, &text);
-            refused.set(refused.get() + usize::from(refuse));
-            crossing.set(crossing.get() + usize::from(only_across));
+            let text: String = pieces.iter().map(|p| p.source.as_str()).collect();
+            let refuse = match expected(name, &pieces, kind) {
+                Expected::LetThrough => false,
+                Expected::Refuse { across } => {
+                    one_more(&refused);
+                    if across {
+                        one_more(&crossing);
+                    }
+                    true
+                }
+                Expected::Either => {
+                    one_more(&either);
+                    return Ok(());
+                }
+            };
             prop_assert_eq!(
-                finds(checked, name, &text, Kind::Plain),
+                finds(checked, name, &text, kind),
                 refuse,
-                "{} in {:?}",
+                "{} in {:?} {:?}",
                 name,
-                text
+                text,
+                kind
             );
             Ok(())
         })
         .unwrap();
-    let (refused, crossing) = (refused.get(), crossing.get());
-    println!("{cases} cases, {refused} to refuse, {crossing} only across an edge");
+    let [refused, crossing, either] = [refused, crossing, either].map(|c| c.get());
+    println!(
+        "{cases} cases, {refused} to refuse, {crossing} only across an edge, {either} not compared"
+    );
     assert!(
         crossing * 200 >= cases,
         "too few cases of the kind this is for"
     );
     assert!(refused * 10 <= cases * 9, "too few cases to let through");
+    assert!(either * 100 <= cases, "too many cases not compared");
 }
