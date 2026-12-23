@@ -798,3 +798,13 @@ The exception of the fourth note takes a public slug out of a text and reads the
 ## Re-verification — 2026-12-23 (a name across the edge of a slug)
 
 Re-verified. The only governed change since the previous verification makes a test module in `crates/ontomark-compile/src/build/redact.rs` visible to the test described in the note above.
+
+## Note — 2026-12-23 (second): one edge must not make up for another
+
+This corrects the note above, before any release had it. Two things were wrong with counting the name. A slug that is followed directly by a link, by bold text or by a character that is not seen can hide its own match; the separator brought that match back, and the gain made up for a name lost at another edge, or at the same one. And a label that is the whole text was refused when its private name had all three separators in it.
+
+- **The place decides, not the number.** The scan puts a separator at the edges and finds where each of them stands in the text as it is read. A name with one inside it lies across an edge, and the build is refused. Where a separator changes the reading in another way, as between a letter and its accent, the edges are tried in smaller groups, and the number of matches decides only for one edge alone.
+- **The separator is a private-use character.** It ends a word as a slash does, but it is not punctuation and so does not make or end emphasis. A slug or label that is the whole text has no edge, and is let through.
+- **The slow second opinion now reads markup.** Half of its random texts are made of emphasis, tags, links, entities, `%XX` and characters that are not seen. No crossing was missed and nothing was refused without cause in 2,000,000 random texts of both kinds (seeds 42 and 43), of which 76 were left out for the known limit below. That is a search and no proof.
+- **Cost.** The edges of a name's slugs go into one copy of the text, so most texts are read twice more for each excused name: once without its slugs, as before, and once with the separators. On a real corpus the CPU time of a build does not measurably change. On one page with 300 excused slugs of 300 private names, the scan took 22 s of CPU before edges were looked at, 60 s with the count of the note above and 41 s now; with one slug 300 times it took 0.15 s, 0.28 s and 0.23 s (debug build).
+- **Known limit, not changed here.** The `0` that is read in place of a slug can join the word behind it when the slug's part of the address ends in a hyphen and markup follows, and a name that begins with that word is then not found.

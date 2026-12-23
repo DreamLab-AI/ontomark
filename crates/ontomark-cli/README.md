@@ -237,8 +237,10 @@ A refused build exits `1` and writes nothing. `validate` warns at each line.
   a name that blocks and that the corpus does not allow. Two things are let
   through: the slug of a public page (its own, or made from its title for a
   link), and the slug or label the build makes from a public value that has the
-  name in another letter case. Only that slug or label is let through, not the
-  text around it, nor a name that is partly in it and partly beside it.
+  name in another letter case. The scan reads the text around that slug or
+  label again, and also looks for a name that is partly in it and partly beside
+  it. A separate, slower check found no such name missed in 2,000,000
+  random texts, half of them with markup; that is a test, not a proof.
 
 Some names cannot block without stopping every build. They **warn**, with a
 count, and do not block:
