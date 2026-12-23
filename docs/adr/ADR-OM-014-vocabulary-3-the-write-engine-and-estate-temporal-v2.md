@@ -825,3 +825,11 @@ This corrects the second note of this date, which is on `main` and in no release
 - Smaller groups are still slow where many are needed: a slug with a hyphen and a character that is not seen in front of it, as in `x-` + U+200B + `old-wharf-pier.md`. In a release build 300 such lines take 6.4 s and 600 take 25 s; before this note, 5.7 s and 24 s. The build warns, as the second note says.
 - Where a separator changes a reading in two places, a name that lies between them is refused, though it may cross no edge. The random texts showed no such case.
 - The search is no proof. It covers the shapes that its generator makes.
+
+## Note — 2026-12-23 (fourth): two known limits, stated in full
+
+This corrects the known limits of the second and third notes of this date. Only the text changes; the scan does not.
+
+- **The `0` hides more than those notes say.** The scan reads a `0` in place of a slug, and a `0` is a digit: a name directly beside it, with nothing that is read in between, looks like a part of a longer word and is not found. The notes named only a slug's part of an address that ends in a hyphen, with markup behind it. No hyphen is needed, and it happens in front of a slug as well as behind it. In a script that is written without spaces, a neighbouring letter does not hide a name, but the `0` that replaces that letter does. With a private `wharf pier` and a public title `Zinc 港 Wharf Pier 港`, the text `/zinc-港-wharf-pier-港**wharf** pier` passes. So does `wharf pier` + U+200B + `港-wharf-pier-zinc.md`, where the public title is `港 Wharf Pier Zinc`. With a space in between, both are refused.
+- **That name stands beside the slug, not across its edge.** The rule for edges of the second and third notes does not look for it.
+- **A second shape needs many smaller groups:** a slug followed directly by two combining marks that change places when they are read, as U+0301 and then U+0316. In a release build 300 lines of it take 4.4 s of CPU and 600 take 18 s. It stands beside the shape with a hyphen and U+200B in the third note. The build warns about both, and the result is the same.
