@@ -787,3 +787,10 @@ This corrects the third note, before any release had it. As first written, the e
 
 - **An excuse is for one name in one place.** The slug, or the value the build re-cased, is taken out where it holds the name, and the rest of the text is read again. Nothing with fewer letters and digits than the shortest name that blocks can excuse a name; a title in a script a slug cannot keep makes an empty one.
 - **What the scan reads is tested.** `the_last_scan_reads_nearly_every_text_it_is_given` puts a private name into every text of a built bundle whose public pages are called what addresses are made of. It fails when more than one per cent of them hide it, or any note page does. It fails on the exception as first written.
+
+## Note — 2026-12-23: a private name across the edge of a public slug
+
+The exception of the fourth note takes a public slug out of a text and reads the rest again. That also broke a private name that is partly in the slug and partly beside it, as `wharf pier` is in `/wharf-pier-old-wharf pier`, so the last scan missed it. The check of the pages was not affected.
+
+- **The name is now counted too.** The scan compares how often it finds the name in the text with how often it finds it when a separator stands at both edges of each slug. More in the text means a name across an edge, and the build is refused. Each reading of the text is compared by itself, and the separator is a character that the name does not have.
+- **A slow second opinion is kept.** `check/private_names/crossing.rs` decides the same question without the scan's code and compares the two over random texts, in the test suite and, over new ones, in the weekly `redactor-search`.

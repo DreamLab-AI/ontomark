@@ -1,5 +1,5 @@
 name: redactor-search
-# New random cases for the redactor every week, or on request. `ci` runs the same
+# New random cases for the redactor and the last scan every week, or on request. `ci` runs the same
 # cases every time, so a change is judged by what it changes.
 on:
   schedule: [{ cron: "17 3 * * 1" }]
@@ -18,6 +18,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       # Inputs go through the environment, never into the script's text.
       - run: bash scripts/redactor-search.sh "${CASES:-1000000}" "$SEED"
+        env:
+          CASES: ${{ inputs.cases }}
+          SEED: ${{ inputs.seed }}
+      # A search of its own: it runs whatever the first one found.
+      - if: ${{ !cancelled() }}
+        run: bash scripts/redactor-search.sh "${CASES:-1000000}" "$SEED" last-scan
         env:
           CASES: ${{ inputs.cases }}
           SEED: ${{ inputs.seed }}

@@ -121,7 +121,7 @@ use crate::input::page::{Page, Vault, VaultKind};
 use crate::ir::model::NameIndex;
 
 #[cfg(test)]
-mod conservation;
+pub(crate) mod conservation;
 mod html;
 mod iri;
 mod tree;

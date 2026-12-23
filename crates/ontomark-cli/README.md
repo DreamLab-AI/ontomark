@@ -238,7 +238,7 @@ A refused build exits `1` and writes nothing. `validate` warns at each line.
   through: the slug of a public page (its own, or made from its title for a
   link), and the slug or label the build makes from a public value that has the
   name in another letter case. Only that slug or label is let through, not the
-  text around it.
+  text around it, nor a name that is partly in it and partly beside it.
 
 Some names cannot block without stopping every build. They **warn**, with a
 count, and do not block:
