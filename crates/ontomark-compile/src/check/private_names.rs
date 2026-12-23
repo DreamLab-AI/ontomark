@@ -58,6 +58,7 @@
 //! finding carries the public page, the line and a count, and a name is a
 //! number. The names are printed at a local terminal only, on request.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::ops::Range;
 
@@ -1455,6 +1456,11 @@ fn unescape_turtle(text: &str) -> String {
 /// could make or end emphasis. No text has a use for it: it is a private one.
 const SEPARATOR: char = '\u{e000}';
 
+/// The scan warns when one text needs so many groups of edges. Each group is one
+/// more reading of the text, and most texts need one for each excused name. In a
+/// release build 200 readings of 300 KB take about ten seconds.
+const SLOW_GROUPS: usize = 200;
+
 /// `text` with a `0` for each of `places`, which are in order and apart.
 /// Something stands there still, so its neighbours do not meet.
 fn without(text: &str, places: &[Range<usize>]) -> String {
@@ -1491,7 +1497,16 @@ impl Checked {
     /// An excuse is for one name in one place: what the build made from public
     /// text ([`Checked::known_places`]) is taken out, and the rest is read again.
     /// A name that lies across the edge of such a place is not excused by it.
-    fn unexpected(&self, text: &str, kind: Kind) -> Vec<usize> {
+    /// `slow` is called once, with the number of groups so far, when the text
+    /// needs [`SLOW_GROUPS`] of them.
+    fn unexpected(&self, text: &str, kind: Kind, slow: impl Fn(usize)) -> Vec<usize> {
+        let groups = Cell::new(0);
+        let one_more = || {
+            groups.set(groups.get() + 1);
+            if groups.get() == SLOW_GROUPS {
+                slow(SLOW_GROUPS);
+            }
+        };
         let blocking = |text: &Readings| -> BTreeSet<usize> {
             let hits = self.names.matcher.hits(text);
             let hits = hits.into_iter().filter(|h| h.found == Found::Name);
@@ -1505,7 +1520,7 @@ impl Checked {
                 let places = self.known_places(*name, text);
                 places.is_empty()
                     || blocking(&readings(&without(text, &places), 1, kind)).contains(name)
-                    || self.crosses_an_edge(*name, (text, &whole), kind, &places)
+                    || self.crosses_an_edge(*name, (text, &whole), kind, &places, &one_more)
             })
             .collect()
     }
@@ -1518,6 +1533,7 @@ impl Checked {
         (text, whole): (&str, &Readings),
         kind: Kind,
         places: &[Range<usize>],
+        one_more: &dyn Fn(),
     ) -> bool {
         // Nothing stands beside the whole text.
         if matches!(places, [place] if *place == (0..text.len())) {
@@ -1528,7 +1544,7 @@ impl Checked {
             return true;
         }
         let edges: Vec<usize> = places.iter().flat_map(|p| [p.start, p.end]).collect();
-        self.parted(name, (text, whole), kind, &edges)
+        self.parted(name, (text, whole), kind, &edges, one_more)
     }
 
     /// `true` when a [`SEPARATOR`] at one of `edges` parts a `name` that a reading
@@ -1540,7 +1556,9 @@ impl Checked {
         (text, whole): (&str, &Readings),
         kind: Kind,
         edges: &[usize],
+        one_more: &dyn Fn(),
     ) -> bool {
+        one_more();
         let mut apart = String::with_capacity(text.len() + edges.len());
         let mut done = 0;
         for edge in edges {
@@ -1585,7 +1603,7 @@ impl Checked {
             let (first, second) = edges.split_at(edges.len() / 2);
             [first, second]
                 .into_iter()
-                .any(|edges| self.parted(name, (text, whole), kind, edges))
+                .any(|edges| self.parted(name, (text, whole), kind, edges, one_more))
         }
     }
 
@@ -1647,10 +1665,31 @@ impl Checked {
     /// # Errors
     /// [`PrivateNamesInOutput`], or a file that cannot be read.
     pub fn refuse_unexpected_in(&self, root: &std::path::Path) -> anyhow::Result<()> {
+        self.scan_files(root, |warning| eprintln!("ontomark: {warning}"))
+    }
+
+    fn scan_files(
+        &self,
+        root: &std::path::Path,
+        warn: impl Fn(String) + Sync,
+    ) -> anyhow::Result<()> {
+        let shown = |path: &str| {
+            if self.names.matcher.in_path(path) {
+                "(a file whose path holds a private name)".to_owned()
+            } else {
+                path.to_owned()
+            }
+        };
         let texts = written_texts(root)?;
         let found: Vec<(String, String)> = in_parallel(&texts, |(path, text, kind)| {
             let names = self
-                .unexpected(text, *kind)
+                .unexpected(text, *kind, |groups| {
+                    warn(format!(
+                        "the last scan for private names is slow in {}: it has read one text \
+                         there in {groups} groups of edges so far",
+                        shown(path)
+                    ));
+                })
                 .into_iter()
                 .map(|name| self.names.matcher.names()[name].name.clone());
             let iris = if text.contains(':') {
@@ -1666,14 +1705,9 @@ impl Checked {
         if found.is_empty() {
             return Ok(());
         }
-        let mut by_file: BTreeMap<&str, usize> = BTreeMap::new();
+        let mut by_file: BTreeMap<String, usize> = BTreeMap::new();
         for (path, _) in &found {
-            let path = if self.names.matcher.in_path(path) {
-                "(a file whose path holds a private name)"
-            } else {
-                path
-            };
-            *by_file.entry(path).or_default() += 1;
+            *by_file.entry(shown(path)).or_default() += 1;
         }
         let mut files: Vec<String> = by_file
             .iter()
@@ -1924,7 +1958,10 @@ mod tests {
                 .unwrap();
             let excused = !checked.known_places(name, text).is_empty();
             assert_eq!(excused, expected, "{text}");
-            assert_eq!(checked.unexpected(text, Kind::Value).is_empty(), expected);
+            assert_eq!(
+                checked.unexpected(text, Kind::Value, |_| {}).is_empty(),
+                expected
+            );
         }
     }
 
@@ -2153,7 +2190,7 @@ mod tests {
         let mut blind = Vec::new();
         for (path, text, kind) in &texts {
             for name in ["Quiet Lantern", "Copper Wharf"] {
-                let found = checked.unexpected(&format!("{text} The {name}."), *kind);
+                let found = checked.unexpected(&format!("{text} The {name}."), *kind, |_| {});
                 let found = found
                     .iter()
                     .any(|n| checked.names.matcher.names()[*n].name == name);

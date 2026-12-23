@@ -6,8 +6,6 @@
 //! place of the name and every place of a slug, and asks whether each of the
 //! first lies inside one of the second.
 
-use std::cell::Cell;
-
 use proptest::prelude::*;
 use proptest::test_runner::TestRunner;
 
@@ -87,7 +85,7 @@ fn site(names: &[&str], titles: &[&str], tags: &[&str]) -> Checked {
 fn finds(checked: &Checked, name: &str, text: &str, kind: Kind) -> bool {
     let names = checked.names.matcher.names();
     checked
-        .unexpected(text, kind)
+        .unexpected(text, kind, |_| {})
         .iter()
         .any(|n| names[*n].name == name)
 }
@@ -227,6 +225,66 @@ fn a_match_that_a_separator_brings_back_hides_no_name() {
     let text = "see pier-\u{200b}wharf-old-pier-wharf.md";
     look("pier wharf", &["Wharf Old Pier Wharf"], text, &plain);
     assert!(missed.is_empty(), "missed:\n{}", missed.join("\n"));
+}
+
+/// A page on which every separator changes the reading, so that the scan goes
+/// down to single edges: an accent directly behind each slug.
+fn accents(lines: usize) -> String {
+    "Some words and /old-wharf-pier here and /old-wharf-pier\u{301} there.\n".repeat(lines)
+}
+
+/// Alone such a page passes; with a name across an edge at its start, in its
+/// middle or at its end it does not.
+#[test]
+fn a_name_is_found_where_every_edge_is_tried_alone() {
+    let checked = site(&["wharf pier"], &["Old Wharf Pier"], &[]);
+    let text = accents(20);
+    for kind in [Kind::Plain, Kind::Value, Kind::Markdown] {
+        assert!(!finds(&checked, "wharf pier", &text, kind), "{kind:?}");
+    }
+    let titles = ["Old Wharf Pier", "Wharf Pier Old Wharf"];
+    let checked = site(&["wharf pier"], &titles, &[]);
+    for line in [0, 10, 20] {
+        let (before, after) = (accents(line), accents(20 - line));
+        let text = format!("{before}See /wharf-pier-old-wharf pier.\n{after}");
+        for kind in [Kind::Plain, Kind::Value, Kind::Markdown] {
+            assert!(
+                finds(&checked, "wharf pier", &text, kind),
+                "{line} {kind:?}"
+            );
+        }
+    }
+}
+
+/// The warning says where and how much, quotes nothing, and changes no result.
+#[test]
+fn a_slow_page_warns_and_is_judged_as_any_other() {
+    let titles = ["Old Wharf Pier", "Wharf Pier Old Wharf"];
+    let checked = site(&["wharf pier"], &titles, &[]);
+    let scan = |file: &str, text: &str| {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(file), text).unwrap();
+        let warnings = std::sync::Mutex::new(Vec::new());
+        let passed = checked.scan_files(dir.path(), |w| warnings.lock().unwrap().push(w));
+        (passed.is_ok(), warnings.into_inner().unwrap())
+    };
+    let slow = accents(40);
+    let crossing = format!("{slow}See /wharf-pier-old-wharf pier.\n");
+    let warning = |file: &str| {
+        format!(
+            "the last scan for private names is slow in {file}: it has read one text there in \
+             {SLOW_GROUPS} groups of edges so far"
+        )
+    };
+    assert_eq!(scan("page.md", &accents(1)), (true, vec![]));
+    assert_eq!(scan("page.md", &slow), (true, vec![warning("page.md")]));
+    assert_eq!(
+        scan("page.md", &crossing),
+        (false, vec![warning("page.md")])
+    );
+    // Such a path is no page's own, and the file is refused for it.
+    let hidden = "(a file whose path holds a private name)";
+    assert_eq!(scan("wharf pier.md", &slow), (false, vec![warning(hidden)]));
 }
 
 /// Neither the marks in a name nor the character that the scan itself puts at
