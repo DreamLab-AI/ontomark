@@ -64,6 +64,7 @@ use std::ops::Range;
 
 use aho_corasick::{AhoCorasick, AhoCorasickBuilder, MatchKind};
 use serde::Serialize;
+use unicode_normalization::UnicodeNormalization;
 
 use crate::build::redact::{PrivateLinks, Tally};
 use crate::check::allowed_names::AllowedNames;
@@ -1475,21 +1476,35 @@ fn without(text: &str, places: &[Range<usize>]) -> String {
     out
 }
 
-/// Where `apart` has a [`SEPARATOR`] that `whole` does not, as places in `whole`.
-/// `None` when they differ in anything else.
-fn separated(whole: &str, apart: &str) -> Option<Vec<usize>> {
-    let mut apart = apart.chars();
+/// Where `apart` has a [`SEPARATOR`] that `whole` does not, as places in `whole`:
+/// an empty one between two characters, or that of a letter whose accent the
+/// separator parts from it. `None` when they differ in anything else.
+fn separated(whole: &str, apart: &str) -> Option<Vec<Range<usize>>> {
+    let mut apart = apart.nfd();
     let mut out = Vec::new();
     for (at, c) in whole.char_indices() {
-        loop {
-            match apart.next()? {
-                next if next == c => break,
-                SEPARATOR => out.push(at),
-                _ => return None,
+        for (i, part) in c.nfd().enumerate() {
+            loop {
+                match apart.next()? {
+                    next if next == part => break,
+                    SEPARATOR if i == 0 => out.push(at..at),
+                    SEPARATOR => out.push(at..at + c.len_utf8()),
+                    _ => return None,
+                }
             }
         }
     }
     apart.all(|c| c == SEPARATOR).then_some(out)
+}
+
+/// The part of `whole` that `apart` does not have, from the first difference to
+/// the last. It is empty where `apart` only has more.
+fn changed(whole: &str, apart: &str) -> Range<usize> {
+    let (whole, apart) = (whole.as_bytes(), apart.as_bytes());
+    let same = |(a, b): &(&u8, &u8)| a == b;
+    let start = whole.iter().zip(apart).take_while(same).count();
+    let rest = whole[start..].iter().rev().zip(apart[start..].iter().rev());
+    start..whole.len() - rest.take_while(same).count()
 }
 
 impl Checked {
@@ -1549,7 +1564,8 @@ impl Checked {
 
     /// `true` when a [`SEPARATOR`] at one of `edges` parts a `name` that a reading
     /// of `text` shows. A separator can also bring a match back, so to count
-    /// them is not enough: where it stands in the reading decides.
+    /// them is not enough: where it stands in the reading decides, or, for one
+    /// edge that changes more than that, whether a match reaches into the change.
     fn parted(
         &self,
         name: usize,
@@ -1569,7 +1585,6 @@ impl Checked {
         apart.push_str(&text[done..]);
         let apart = readings(&apart, 1, kind);
 
-        let places = |reading, slugs| self.names.matcher.places(name, reading, slugs);
         let mut unclear = false;
         let names = whole.names.iter().enumerate().map(|(i, reading)| {
             // A reading that shows the same as the one before it is left out.
@@ -1579,26 +1594,26 @@ impl Checked {
         for (whole, apart, slugs) in
             std::iter::once((&whole.slugs, &apart.slugs, true)).chain(names)
         {
-            let found = places(whole, slugs);
+            let found = self.names.matcher.places(name, whole, slugs);
             if found.is_empty() {
                 continue;
             }
-            if let Some(at) = separated(&whole.text, &apart.text) {
-                let inside = |m: &Range<usize>| {
-                    let next = at.partition_point(|at| *at <= m.start);
-                    at.get(next).is_some_and(|at| *at < m.end)
-                };
-                if found.iter().any(inside) {
+            let exact = separated(&whole.text, &apart.text);
+            let clear = exact.is_some() || edges.len() == 1;
+            let at = exact.unwrap_or_else(|| vec![changed(&whole.text, &apart.text)]);
+            let parted = |m: &Range<usize>| {
+                let next = at.partition_point(|at| at.end <= m.start);
+                at.get(next).is_some_and(|at| at.start < m.end)
+            };
+            if found.iter().any(parted) {
+                if clear {
                     return true;
                 }
-            } else if edges.len() > 1 {
                 unclear = true;
-            } else if found.len() > places(apart, slugs).len() {
-                return true;
             }
         }
-        // A separator changed more, as where it stands between a letter and its accent: fewer at a time,
-        // and for one alone the number of matches decides.
+        // A separator changed more, as where a hyphen is no longer read as a
+        // space, and a match lies somewhere in between: fewer at a time.
         unclear && {
             let (first, second) = edges.split_at(edges.len() / 2);
             [first, second]
