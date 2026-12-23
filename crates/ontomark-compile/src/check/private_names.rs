@@ -1850,14 +1850,65 @@ mod tests {
         }
     }
 
+    /// What the exception leaves alone. The public page has the tag
+    /// `copper wharf`, so a slug or label made from that is excused for the
+    /// private title `Copper Wharf`, and for nothing else.
+    #[test]
+    fn an_excuse_goes_no_further_than_what_the_build_made() {
+        let private = "---\ntype: Class\npublic: false\n---\nx\n";
+        let k = vault(
+            VaultKind::Knowledge,
+            &[
+                (
+                    "Pages",
+                    "---\ntype: Class\npublic: true\ntags: [copper wharf]\n---\nx\n",
+                ),
+                ("Copper Wharf", private),
+                ("pages ledger", private),
+                ("Quiet Lantern", private),
+            ],
+        );
+        let links = PrivateLinks::new(&[&k]);
+        let checked = check(&[&k], links, None, &AllowedNames::default(), true).unwrap();
+        let refused = |path: &str, text: &str| {
+            let dir = tempfile::tempdir().unwrap();
+            let file = dir.path().join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, text).unwrap();
+            checked.refuse_unexpected_in(dir.path()).is_err()
+        };
+        // The exception itself, and a text without a name.
+        assert!(!refused("a.json", r#"["Copper Wharf"]"#));
+        assert!(!refused("a.md", "x/pages/a.md\n"));
+        for (why, path, text) in [
+            (
+                "a public slug that is only the first word of the name",
+                "a.md",
+                "see x/pages ledger\n",
+            ),
+            (
+                "an address part in the name's own letter case: no slug",
+                "a.md",
+                "see x/Copper-Wharf\n",
+            ),
+            (
+                "the tag was reported for the title, not for the private slug",
+                "a.md",
+                "see urn:x:copper-wharf\n",
+            ),
+            ("a file name", "Quiet Lantern.md", "x\n"),
+            ("a folder name", "Quiet Lantern/a.md", "x\n"),
+        ] {
+            assert!(refused(path, text), "{why}: {path} {text}");
+        }
+    }
+
     /// The last scan is worth what it reads. A private name is put into every
     /// text of a real bundle, whose public pages are called what addresses are
-    /// made of: the scan must find it in all but [`MAX_BLIND_PERCENT`] of them,
-    /// and in every note page.
+    /// made of: the scan must find it in every one.
     #[test]
     #[cfg(feature = "whelk-el")]
     fn the_last_scan_reads_nearly_every_text_it_is_given() {
-        const MAX_BLIND_PERCENT: usize = 1;
         let repo = tempfile::tempdir().unwrap();
         let write = |rel: &str, text: &str| {
             let path = repo.path().join(rel);
@@ -1949,14 +2000,10 @@ mod tests {
             texts.len()
         );
         assert!(
-            blind.len() * 100 <= texts.len() * 2 * MAX_BLIND_PERCENT,
+            blind.is_empty(),
             "the last scan is blind to {} of {}: {blind:?}",
             blind.len(),
             texts.len() * 2
-        );
-        assert!(
-            !blind.iter().any(|(path, ..)| path.ends_with(".md")),
-            "{blind:?}"
         );
     }
 
