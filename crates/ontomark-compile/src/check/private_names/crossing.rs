@@ -52,7 +52,9 @@ fn site(names: &[&str], titles: &[&str], tags: &[&str]) -> Checked {
         .enumerate()
         .map(|(i, title)| {
             let tags = if i == 0 { tags } else { &[] };
-            let page = format!("---\ntype: Class\npublic: true\ntags: {tags:?}\n---\nx\n");
+            let tags: Vec<String> = tags.iter().map(|t| format!("'{t}'")).collect();
+            let tags = tags.join(", ");
+            let page = format!("---\ntype: Class\npublic: true\ntags: [{tags}]\n---\nx\n");
             (*title, page)
         })
         .collect();
@@ -231,10 +233,14 @@ fn a_match_that_a_separator_brings_back_hides_no_name() {
 /// an edge lets the name through there.
 #[test]
 fn a_name_with_marks_in_it_is_let_through_only_as_a_whole_label() {
-    let name = "What/why? a; b";
-    let checked = site(&[name], &["Guide"], &["what/why? a; b"]);
-    for kind in [Kind::Plain, Kind::Value] {
-        assert!(!finds(&checked, name, name, kind), "{kind:?}");
+    for (name, public) in [
+        ("What/why? a; b", "what/why? a; b"),
+        ("What\u{e000}why", "what\u{e000}why"),
+    ] {
+        let checked = site(&[name], &["Guide"], &[public]);
+        for kind in [Kind::Plain, Kind::Value] {
+            assert!(!finds(&checked, name, name, kind), "{name:?} {kind:?}");
+        }
     }
     for name in ["wharf/?;pier", "wharf\u{e000}pier"] {
         let checked = wharves(&[name]);
