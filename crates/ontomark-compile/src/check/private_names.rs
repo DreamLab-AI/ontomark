@@ -1832,6 +1832,9 @@ mod tests {
             "a//b. The Quiet Lantern.",
             "urn:ngm:class:copperwharf and copperwharf",
             "https://x.example/quiet-lantern/copperwharf.md",
+            // After a space these start a word, not a part of an address.
+            "a #copperwharf b",
+            "a ?copperwharf b",
         ] {
             let dir = tempfile::tempdir().unwrap();
             let file = dir.path().join("note.md");
