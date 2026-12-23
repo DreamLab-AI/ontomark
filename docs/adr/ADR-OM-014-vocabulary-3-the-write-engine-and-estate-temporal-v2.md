@@ -8,7 +8,7 @@ activation_status: staged
 supersedes: []
 superseded_by: []
 amends: [ADR-OM-012]
-verified_commit: 8ab86d0e7428d42fdf12294a5df59c2f00857edf
+verified_commit: 6151bb6239374d91dab87ae946cbb297c76df683
 verified_paths: [crates/ontomark-compile/src/input/vocabulary.rs, crates/ontomark-compile/src/input/time.rs, crates/ontomark-compile/src/input/principal.rs, crates/ontomark-compile/src/input/okf.rs, crates/ontomark-compile/src/check/v3, crates/ontomark-compile/src/check/validate.rs, crates/ontomark-compile/src/build/attribution.rs, crates/ontomark-compile/src/build/turtle.rs, crates/ontomark-compile/src/build/okf.rs, crates/ontomark-compile/src/build/page_api.rs, crates/ontomark-compile/src/build/redact.rs, crates/ontomark-compile/src/build/mod.rs, crates/ontomark-compile/src/ir/model.rs, crates/ontomark-compile/src/migrate, crates/ontomark-write, crates/ontomark-cli/src/main.rs, crates/ontomark-cli/src/memory_cmd.rs, crates/ontomark-cli/tests/vocab_v3.rs, crates/ontomark-cli/tests/vocab-v3-vault, crates/ontomark-cli/tests/conformance.rs, crates/ontomark-wasm/Cargo.toml, conformance/fixtures/estate-small.golden, conformance/temporal/vectors-v3.json, conformance/temporal/fixture-v3.ttl, conformance/temporal/README.md, crates/ontomark-reason/tests/temporal_contract.rs, NOTICE]
 owner: jjohare
 review_trigger: the owner tags 0.10.0 or a consumer pins it; the Obsidian plugin is wired to ontomark-write; a vault other than visionGraph adopts vocabulary 3; VisionClaw vendors vectors-v3.json; memory-ontology changes a term or IRI used here after v0.4.0
@@ -787,3 +787,25 @@ This corrects the third note, before any release had it. As first written, the e
 
 - **An excuse is for one name in one place.** The slug, or the value the build re-cased, is taken out where it holds the name, and the rest of the text is read again. Nothing with fewer letters and digits than the shortest name that blocks can excuse a name; a title in a script a slug cannot keep makes an empty one.
 - **What the scan reads is tested.** `the_last_scan_reads_nearly_every_text_it_is_given` puts a private name into every text of a built bundle whose public pages are called what addresses are made of. It fails when more than one per cent of them hide it, or any note page does. It fails on the exception as first written.
+
+## Note — 2026-12-23: a private name across the edge of a public slug
+
+The exception of the fourth note takes a public slug out of a text and reads the rest again. That also broke a private name that is partly in the slug and partly beside it, as `wharf pier` is in `/wharf-pier-old-wharf pier`, so the last scan missed it. The check of the pages was not affected.
+
+- **The name is now counted too.** The scan compares how often it finds the name in the text with how often it finds it when a separator stands at both edges of each slug. More in the text means a name across an edge, and the build is refused. Each reading of the text is compared by itself, and the separator is a character that the name does not have.
+- **A slow second opinion is kept.** `check/private_names/crossing.rs` decides the same question without the scan's code and compares the two over random texts, in the test suite and, over new ones, in the weekly `redactor-search`.
+
+## Re-verification — 2026-12-23 (a name across the edge of a slug)
+
+Re-verified. The only governed change since the previous verification makes a test module in `crates/ontomark-compile/src/build/redact.rs` visible to the test described in the note above.
+
+## Note — 2026-12-23 (second): one edge must not make up for another
+
+This corrects the note above, before any release had it. Two things were wrong with counting the name. A slug that is followed directly by a link, by bold text or by a character that is not seen can hide its own match; the separator brought that match back, and the gain made up for a name lost at another edge, or at the same one. And a label that is the whole text was refused when its private name had all three separators in it.
+
+- **The place decides, not the number.** The scan puts a separator at the edges and finds where each of them stands in the text as it is read. A name with one inside it lies across an edge, and the build is refused. Where a separator changes the reading in another way, as between a letter and its accent, the edges are tried in smaller groups, and the number of matches decides only for one edge alone.
+- **The separator is a private-use character.** It ends a word as a slash does, but it is not punctuation and so does not make or end emphasis. A slug or label that is the whole text has no edge, and is let through.
+- **The slow second opinion now reads markup.** Half of its random texts are made of emphasis, tags, links, entities, `%XX` and characters that are not seen. No crossing was missed and nothing was refused without cause in 2,000,000 random texts of both kinds (seeds 42 and 43), of which 76 were left out for the known limit below. That is a search and no proof.
+- **Cost.** The edges of a name's slugs go into one copy of the text, so most texts are read twice more for each excused name: once without its slugs, as before, and once with the separators. On a real corpus the CPU time of a build does not measurably change. On one page with 300 excused slugs of 300 private names, the scan took 22 s of CPU before edges were looked at, 60 s with the count of the note above and 41 s now; with one slug 300 times it took 0.15 s, 0.28 s and 0.23 s (debug build).
+- **Known cost: slugs each followed directly by an accent.** There every separator changes the reading, so the smaller groups go down to single edges. With the count of the note above and now, in CPU seconds of a debug build: 20 lines 0.03 and 0.8, 100 lines 0.12 and 20, 300 lines 0.37 and 197. In a release build 300 lines take 0.01 and 5.3. It slows the scan and changes no result. When one text needs 200 groups, the build warns on stderr with the file and that number, and goes on.
+- **Known limit, not changed here.** The `0` that is read in place of a slug can join the word behind it when the slug's part of the address ends in a hyphen and markup follows, and a name that begins with that word is then not found.
