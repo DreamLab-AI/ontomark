@@ -231,6 +231,9 @@ fn a_match_that_a_separator_brings_back_hides_no_name() {
     for accent in ["\u{301}", "%CC%81", "\u{200b}\u{301}"] {
         let text = format!("see /zinc-café-old-cafe{accent} old cafe");
         look("café old cafe", &["Zinc Café Old Cafe"], &text, &plain);
+        // Here that letter is the first of the name.
+        let text = format!("see /é-old-cafe-e{accent} old cafe");
+        look("é old cafe", &["É Old Cafe E"], &text, &plain);
     }
     // A separator here also keeps the hyphen from being read as a space.
     let text = "see pier-\u{200b}wharf-old-pier-wharf.md";
@@ -292,7 +295,8 @@ fn a_slow_page_warns_and_is_judged_as_any_other() {
              {SLOW_GROUPS} groups of edges so far"
         )
     };
-    assert_eq!(scan("page.md", &accents(40)), (true, vec![]));
+    // Accents need no smaller groups, however many there are.
+    assert_eq!(scan("page.md", &accents(200)), (true, vec![]));
     assert_eq!(scan("page.md", &slow), (true, vec![warning("page.md")]));
     assert_eq!(
         scan("page.md", &crossing),
