@@ -809,3 +809,19 @@ This corrects the note above, before any release had it. Two things were wrong w
 - **Cost.** The edges of a name's slugs go into one copy of the text, so most texts are read twice more for each excused name: once without its slugs, as before, and once with the separators. On a real corpus the CPU time of a build does not measurably change. On one page with 300 excused slugs of 300 private names, the scan took 22 s of CPU before edges were looked at, 60 s with the count of the note above and 41 s now; with one slug 300 times it took 0.15 s, 0.28 s and 0.23 s (debug build).
 - **Known cost: slugs each followed directly by an accent.** There every separator changes the reading, so the smaller groups go down to single edges. With the count of the note above and now, in CPU seconds of a debug build: 20 lines 0.03 and 0.8, 100 lines 0.12 and 20, 300 lines 0.37 and 197. In a release build 300 lines take 0.01 and 5.3. It slows the scan and changes no result. When one text needs 200 groups, the build warns on stderr with the file and that number, and goes on.
 - **Known limit, not changed here.** The `0` that is read in place of a slug can join the word behind it when the slug's part of the address ends in a hyphen and markup follows, and a name that begins with that word is then not found.
+
+## Note — 2026-12-23 (third): one edge alone is judged by place too
+
+This corrects the second note of this date, which is on `main` and in no release. That note said that the place decides and not the number, but for one edge alone the number still did. With a private `café old cafe`, a public title `Zinc Café Old Cafe` and the text `/zinc-café-old-cafe` + U+0301 + ` old cafe`, the accent makes one letter with the end of the slug. The separator parted the two, the match across the edge was lost, the slug's own came back, and the name passed.
+
+- **Accents are taken apart before the two readings are compared.** A separator between a letter and its accent then has a place of its own, inside that letter, and a name that has the letter lies across the edge. No smaller groups are needed for it.
+- **Where the reading changes in another way, the change has a place.** It runs from the first difference to the last. A match that reaches into it is refused for one edge alone, and sends several edges into smaller groups. No number of matches decides anything now.
+- **The random texts have accents.** A third of them have letters with an accent, written as one character or as two, and an accent directly behind a slug. Over 3,000,000 texts (seeds 42, 43 and 44) there were 21,719 names only across an edge, 12,253 of them in a text with a combining accent. None was missed and nothing was refused without cause; 71 texts were left out for the `0` below. The rule of the second note fails on each of the three seeds.
+- **Cost.** This replaces the known cost of the second note. In a release build, 300 lines with an accent behind a slug took 5.2 s of CPU and take 0.01 s; 600 lines took 21.8 s and take 0.02 s.
+
+**Known limits.**
+
+- The `0` that is read in place of a slug, as the second note has it. Not changed.
+- Smaller groups are still slow where many are needed: a slug with a hyphen and a character that is not seen in front of it, as in `x-` + U+200B + `old-wharf-pier.md`. In a release build 300 such lines take 6.4 s and 600 take 25 s; before this note, 5.7 s and 24 s. The build warns, as the second note says.
+- Where a separator changes a reading in two places, a name that lies between them is refused, though it may cross no edge. The random texts showed no such case.
+- The search is no proof. It covers the shapes that its generator makes.
