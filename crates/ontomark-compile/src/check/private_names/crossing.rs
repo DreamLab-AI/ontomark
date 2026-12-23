@@ -215,6 +215,9 @@ fn a_match_that_a_separator_brings_back_hides_no_name() {
             look("wharfs wharf", &["Old Wharfs Wharf"], &text, kinds);
         }
     }
+    // A separator at the start of this slug ends the emphasis too.
+    let text = "see wh**arf-pier-old-wharf-pier.md**";
+    look("wharf pier", &["Arf Pier Old Wharf Pier"], text, &marked);
     let text = "see /wharf-pier-old-wharf <b>pier</b> and <i></old-wharf-pier>";
     let titles = ["Wharf Pier Old Wharf", "Old Wharf Pier"];
     look("wharf pier", &titles, text, &marked);

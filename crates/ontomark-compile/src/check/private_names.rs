@@ -268,26 +268,6 @@ struct Hit {
     spelled: String,
 }
 
-/// The places of one name in one reading, which is `len` bytes long.
-struct Matches {
-    len: usize,
-    at: Vec<Range<usize>>,
-}
-
-impl Matches {
-    /// `true` when one of them is not in `apart`, the same reading of the text
-    /// with a separator of one byte put in.
-    fn lost_in(&self, apart: &Self) -> bool {
-        // A separator can also bring a match back, so the number is not enough.
-        // Places can be compared when the reading gained the separator alone,
-        // and not, for one, marks that are no longer markup.
-        let is_there =
-            |m: &Range<usize>| apart.at.contains(m) || apart.at.contains(&(m.start + 1..m.end + 1));
-        self.at.len() > apart.at.len()
-            || (apart.len == self.len + 1 && !self.at.iter().all(is_there))
-    }
-}
-
 /// The names to look for, compiled once.
 #[derive(Debug)]
 pub struct Matcher {
@@ -515,27 +495,21 @@ impl Matcher {
             .collect()
     }
 
-    /// Where each reading of a text shows `name` in its own letter case: the
-    /// reading for slugs first, and then those for names.
-    fn matches(&self, name: usize, text: &Readings) -> Vec<Matches> {
-        let matches = |reading: &Folded, slugs: bool| {
-            let mut at = Vec::new();
-            let hit = |hit: Hit, place| {
-                if hit.name == name && hit.found == Found::Name {
-                    at.push(place);
-                }
-            };
-            if slugs {
-                self.find_slugs(reading, hit);
-            } else {
-                self.find(reading, hit);
+    /// Where one reading, the one for `slugs` or one for names, has `name` in its
+    /// own letter case.
+    fn places(&self, name: usize, reading: &Folded, slugs: bool) -> Vec<Range<usize>> {
+        let mut places = Vec::new();
+        let hit = |hit: Hit, place| {
+            if hit.name == name && hit.found == Found::Name {
+                places.push(place);
             }
-            let len = reading.text.len();
-            Matches { len, at }
         };
-        std::iter::once(matches(&text.slugs, true))
-            .chain(text.names.iter().map(|reading| matches(reading, false)))
-            .collect()
+        if slugs {
+            self.find_slugs(reading, hit);
+        } else {
+            self.find(reading, hit);
+        }
+        places
     }
 
     /// `true` when `text` holds the other grammatical number of a private name,
@@ -1476,17 +1450,35 @@ fn unescape_turtle(text: &str) -> String {
     out
 }
 
-/// `text` with each of `places`, which are in order and apart, written anew.
-fn with_places(text: &str, places: &[Range<usize>], write: impl Fn(&str) -> String) -> String {
-    let mut out = String::with_capacity(text.len() + 2 * places.len());
+/// `text` with a `0` for each of `places`, which are in order and apart.
+/// Something stands there still, so its neighbours do not meet.
+fn without(text: &str, places: &[Range<usize>]) -> String {
+    let mut out = String::with_capacity(text.len());
     let mut done = 0;
     for place in places {
         out.push_str(&text[done..place.start]);
-        out.push_str(&write(&text[place.clone()]));
+        out.push('0');
         done = place.end;
     }
     out.push_str(&text[done..]);
     out
+}
+
+/// Where `apart` has a `separator` that `whole` does not, as places in `whole`.
+/// `None` when they differ in anything else.
+fn separated(whole: &str, apart: &str, separator: char) -> Option<Vec<usize>> {
+    let mut apart = apart.chars();
+    let mut out = Vec::new();
+    for (at, c) in whole.char_indices() {
+        loop {
+            match apart.next()? {
+                next if next == c => break,
+                next if next == separator => out.push(at),
+                _ => return None,
+            }
+        }
+    }
+    apart.all(|c| c == separator).then_some(out)
 }
 
 impl Checked {
@@ -1506,18 +1498,14 @@ impl Checked {
             .filter(|name| {
                 let places = self.known_places(*name, text);
                 places.is_empty()
-                    // Something stands there still, so its neighbours do not meet.
-                    || blocking(&with_places(text, &places, |_| "0".to_owned())).contains(name)
+                    || blocking(&without(text, &places)).contains(name)
                     || self.crosses_an_edge(*name, text, kind, &places)
             })
             .collect()
     }
 
     /// `true` when `name` lies across the edge of one of `places` in `text`:
-    /// `wharf pier` in `/wharf-pier-old-wharf pier`. A separator at that edge
-    /// then takes a match away. One edge at a time, and each reading by itself:
-    /// a separator can also bring a match back, which must not make up for one
-    /// that is lost.
+    /// `wharf pier` in `/wharf-pier-old-wharf pier`.
     fn crosses_an_edge(
         &self,
         name: usize,
@@ -1529,23 +1517,79 @@ impl Checked {
         if matches!(places, [place] if *place == (0..text.len())) {
             return false;
         }
-        // One that is in the name could complete it in the copy. Each of these
+        // One that is in the name could be taken for a part of it. Each of these
         // ends a word and leaves Markdown and addresses as they are.
         let key = &self.names.matcher.names()[name].key;
-        let Some(edge) = ['/', '?', ';'].into_iter().find(|c| !key.contains(*c)) else {
+        let Some(separator) = ['/', '?', ';'].into_iter().find(|c| !key.contains(*c)) else {
             return true;
         };
-        let matches = |text: &str| self.names.matcher.matches(name, &readings(text, 1, kind));
-        let whole = matches(text);
-        places.iter().flat_map(|p| [p.start, p.end]).any(|at| {
-            let (before, after) = text.split_at(at);
-            let apart = matches(&format!("{before}{edge}{after}"));
-            whole
-                .iter()
-                .enumerate()
-                // A reading that shows the same as the one before it is left out.
-                .any(|(i, m)| apart.get(i).or(apart.last()).is_none_or(|a| m.lost_in(a)))
-        })
+        let edges: Vec<usize> = places.iter().flat_map(|p| [p.start, p.end]).collect();
+        self.parted(
+            name,
+            (text, &readings(text, 1, kind)),
+            kind,
+            separator,
+            &edges,
+        )
+    }
+
+    /// `true` when a `separator` at one of `edges` parts a `name` that a reading
+    /// of `text` shows. A separator can also bring a match back, so to count
+    /// them is not enough: where it stands in the reading decides.
+    fn parted(
+        &self,
+        name: usize,
+        (text, whole): (&str, &Readings),
+        kind: Kind,
+        separator: char,
+        edges: &[usize],
+    ) -> bool {
+        let mut apart = String::with_capacity(text.len() + edges.len());
+        let mut done = 0;
+        for edge in edges {
+            apart.push_str(&text[done..*edge]);
+            apart.push(separator);
+            done = *edge;
+        }
+        apart.push_str(&text[done..]);
+        let apart = readings(&apart, 1, kind);
+
+        let places = |reading, slugs| self.names.matcher.places(name, reading, slugs);
+        let mut unclear = false;
+        let names = whole.names.iter().enumerate().map(|(i, reading)| {
+            // A reading that shows the same as the one before it is left out.
+            let last = &apart.names[apart.names.len() - 1];
+            (reading, apart.names.get(i).unwrap_or(last), false)
+        });
+        for (whole, apart, slugs) in
+            std::iter::once((&whole.slugs, &apart.slugs, true)).chain(names)
+        {
+            let found = places(whole, slugs);
+            if found.is_empty() {
+                continue;
+            }
+            if let Some(at) = separated(&whole.text, &apart.text, separator) {
+                let inside = |m: &Range<usize>| {
+                    let next = at.partition_point(|at| *at <= m.start);
+                    at.get(next).is_some_and(|at| *at < m.end)
+                };
+                if found.iter().any(inside) {
+                    return true;
+                }
+            } else if edges.len() > 1 {
+                unclear = true;
+            } else if found.len() > places(apart, slugs).len() {
+                return true;
+            }
+        }
+        // A separator changed more, as where it ends emphasis: fewer at a time,
+        // and for one alone the number of matches decides.
+        unclear && {
+            let (first, second) = edges.split_at(edges.len() / 2);
+            [first, second]
+                .into_iter()
+                .any(|edges| self.parted(name, (text, whole), kind, separator, edges))
+        }
     }
 
     /// Where the build wrote a public page's slug, or a public value in a letter
