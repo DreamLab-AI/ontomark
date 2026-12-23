@@ -1488,8 +1488,9 @@ impl Checked {
             let part = &part[..bare.unwrap_or(part.len())];
             let mut before = text[..from].chars().rev();
             let in_address = match before.next() {
-                Some('/' | ':') => true,
-                Some('#') => before.next().is_some_and(|c| !c.is_whitespace()),
+                Some('/') => true,
+                // After a space or at the start, these begin a word.
+                Some('#' | ':') => before.next().is_some_and(|c| !c.is_whitespace()),
                 _ => bare.is_some(),
             };
             if in_address && holds(part) && is_slug(part) {
@@ -1835,6 +1836,8 @@ mod tests {
             // After a space these start a word, not a part of an address.
             "a #copperwharf b",
             "a ?copperwharf b",
+            "a :copperwharf b",
+            ":copperwharf",
         ] {
             let dir = tempfile::tempdir().unwrap();
             let file = dir.path().join("note.md");
