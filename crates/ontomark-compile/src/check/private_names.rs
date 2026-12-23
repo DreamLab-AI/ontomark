@@ -1856,6 +1856,38 @@ mod tests {
         }
     }
 
+    /// `:` and `#` begin a word, not a part of an address, after any space and
+    /// at the very start of a text, front matter or not.
+    ///
+    /// Known and left: a name that runs across the end of a slug can be missed.
+    /// `/wharf0-old-wharf :0` holds the name `wharf :0` there. The letters and
+    /// digits of the name are also inside the slug, so the slug is taken out,
+    /// and what is left no longer holds the name.
+    #[test]
+    fn a_colon_or_hash_needs_a_character_before_it_to_be_in_an_address() {
+        let checked = common_addresses();
+        let refused = |file: &str, text: &str| {
+            let dir = tempfile::tempdir().unwrap();
+            std::fs::write(dir.path().join(file), text).unwrap();
+            checked.refuse_unexpected_in(dir.path()).is_err()
+        };
+        for mark in [':', '#'] {
+            // The rule itself: after a character, the slug is in an address.
+            assert!(
+                !refused("a.md", &format!("x{mark}copperwharf b\n")),
+                "{mark}"
+            );
+            for (file, text) in [
+                ("a.md", format!("{mark}copperwharf b\n")),
+                ("a.json", format!("[\"{mark}copperwharf b\"]")),
+                ("a.md", format!("a\t{mark}copperwharf b\n")),
+                ("a.md", format!("a\u{a0}{mark}copperwharf b\n")),
+            ] {
+                assert!(refused(file, &text), "{file}: {text:?}");
+            }
+        }
+    }
+
     /// What the exception leaves alone. The public page has the tag
     /// `copper wharf`, so a slug or label made from that is excused for the
     /// private title `Copper Wharf`, and for nothing else.
