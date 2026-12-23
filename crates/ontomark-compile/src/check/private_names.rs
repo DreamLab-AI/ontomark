@@ -1859,10 +1859,10 @@ mod tests {
     /// `:` and `#` begin a word, not a part of an address, after any space and
     /// at the very start of a text, front matter or not.
     ///
-    /// Known and left: the scan puts a `0` where it takes a slug out, and that
-    /// `0` can spell part of a private name. Taking one name's slug out can then
-    /// hide it, if it has a `0` of its own as a word and its letters and digits
-    /// lie inside a public slug (`wharf :0` and `wharf0-old-wharf`).
+    /// Known and left: a name that runs across the end of a slug can be missed.
+    /// `/wharf0-old-wharf :0` holds the name `wharf :0` there. The letters and
+    /// digits of the name are also inside the slug, so the slug is taken out,
+    /// and what is left no longer holds the name.
     #[test]
     fn a_colon_or_hash_needs_a_character_before_it_to_be_in_an_address() {
         let checked = common_addresses();
