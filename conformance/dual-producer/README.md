@@ -23,8 +23,9 @@ producer, recorded on 20 December 2026:
   `2297 asserted, 276 derivations (rdfs11 19, rdfs7 257)` and
   `named closure: 14 certified, 14 from Whelk — identical`;
 - `oo-cert.json` is the independent checker's verdict on those files
-  (`oo-cert` v2.0.1, asset sha256 `68223b4d…3e532`, the pin visionGraph's
-  publish workflow uses).
+  (`oo-cert` v2.0.1, asset sha256 `68223b4d…3e532`, the original recording).
+  CI replays the same inputs with the digest-pinned v2.2.0 checker. The
+  archived verdict stays with its original binary identity.
 
 ## What must hold
 

@@ -24,9 +24,9 @@ jobs:
       # (ADR-OM-009; conformance/dual-producer/README.md).
       - name: Fetch the pinned oo-cert checker
         env:
-          OO_CERT_TAG: v2.0.1
+          OO_CERT_TAG: v2.2.0
           OO_CERT_ASSET: oo-cert-x86_64-unknown-linux-gnu
-          OO_CERT_SHA256: 68223b4db193783a52bd2810a66ce2ad3a3780f963a5ef84753564c051e3e532
+          OO_CERT_SHA256: b8c0caf3924e3726774e64f020138006772e25cba9dd35f53c7bde052da217fc
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail

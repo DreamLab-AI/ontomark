@@ -51,6 +51,33 @@ A literal never becomes a subject. Terms are compared by spelling, never by
 value. On a 351k-triple, 9.5k-class corpus: 731k derivations in 1.2 s; the
 checker accepts in 9 s.
 
+## Reviewing a conversion
+
+Run `cargo test --locked -p rdfs-certificate --test conversion` at the workspace root.
+These synthetic files contain only class declarations and named subclass edges.
+The exact comparison includes both assertions and derived statements. Moving a class
+changes its declaration as well as every affected edge.
+
+For an optional second opinion, build [Meta Ontology Lean at acca817](https://github.com/gogoymh/meta-ontology-lean/tree/acca817f30250b53634d5d7cd16279f6ffb01bbd) with its pinned Lean 4.36.0 using
+`lake build meta-ontology cert-verify`. Put that toolchain on PATH and run
+`python3 scripts/check-conversion.py /path/to/meta-ontology` from this workspace.
+The script reads only the fixtures and writes temporary reports. This tool is
+separate from the pinned oo-cert replay in CI.
+
+| Conversion from base.ttl | Exact statements lost / added | Independent conversion result |
+|---|---:|---|
+| explicit.ttl | 0 / 0 | Five kernel proofs, including the redundant parent |
+| lost.ttl | 2 / 0 | One lost rule with a countermodel |
+| renamed.ttl | 3 / 3 | One lost rule, only two of three classes read |
+| moved.ttl | 6 / 6 | Four proofs under three name matches, zero matching IRIs |
+
+The [RDF reader](https://github.com/gogoymh/meta-ontology-lean/blob/acca817f30250b53634d5d7cd16279f6ffb01bbd/MetaOntology/Read/Rdf.lean#L122-L184) selects a principal namespace. In renamed.ttl the foreign declaration
+fell outside it even with zero unread items. The [alignment](https://github.com/gogoymh/meta-ontology-lean/blob/acca817f30250b53634d5d7cd16279f6ffb01bbd/MetaOntology/Engine/Conversion.lean#L510-L536)
+can match names across namespaces. A successful result under an alignment
+does not establish that existing clients still resolve the original identifiers.
+Keep each side's declared vocabulary, exclusions and correspondence decisions
+with the result. See proposed ADR-OM-016.
+
 ## Licence
 
 MIT OR Apache-2.0. The certificate format and rule table are adapted from
