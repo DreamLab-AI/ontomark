@@ -466,7 +466,7 @@ impl Score {
 
 #[allow(clippy::cast_precision_loss)]
 fn ratio(a: usize, b: usize) -> Option<f64> {
-    (b > 0).then(|| a as f64 / b as f64)
+    (b > 0).then_some(a as f64 / b as f64)
 }
 
 /// Overall and per-category scores of `results` under `kept`.
