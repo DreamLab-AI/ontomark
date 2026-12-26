@@ -10,7 +10,6 @@ You keep writing notes the way you already do. A line or two of YAML frontmatter
 [![Licence](https://img.shields.io/badge/licence-MIT%20OR%20Apache--2.0-blue)](NOTICE)
 
 - **Check public exports.** Version 0.17 removes parsed references to private pages and checks public text for private names against the corpus allowlist.
-- **Check public exports.** Version 0.17 removes parsed references to private pages and checks public text for private names against the corpus allowlist.
 - **Find a concept by another name.** Class aliases travel in the scaffold index, so a search for a synonym can reach the same class.
 - **Catch circular dependencies.** `ontomark conflicts` groups cycles in `requires` and `depends-on` for review.
 - **Explain an inference.** Compare named subclass conclusions between builds and inspect the RDFS derivations supporting them.
