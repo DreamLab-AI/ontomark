@@ -9,6 +9,11 @@ You keep writing notes the way you already do. A line or two of YAML frontmatter
 [![CI](https://github.com/DreamLab-AI/ontomark/actions/workflows/ci.yml/badge.svg)](https://github.com/DreamLab-AI/ontomark/actions/workflows/ci.yml)
 [![Licence](https://img.shields.io/badge/licence-MIT%20OR%20Apache--2.0-blue)](NOTICE)
 
+- **Check public exports.** Version 0.17 removes parsed references to private pages and checks public text for private names against the corpus allowlist.
+- **Find a concept by another name.** Class aliases travel in the scaffold index, so a search for a synonym can reach the same class.
+- **Catch circular dependencies.** `ontomark conflicts` groups cycles in `requires` and `depends-on` for review.
+- **Explain an inference.** Compare named subclass conclusions between builds and inspect the RDFS derivations supporting them.
+
 ## If you are new here
 
 Ontomark keeps Markdown as the authoring format and derives a typed graph for software to query. Use it for a personal vault, a research taxonomy, a documentation vocabulary or a governed publication pipeline. The same parser and model support the native toolchain and the worker engine embedded in Obsidian; each host pins its own release.
