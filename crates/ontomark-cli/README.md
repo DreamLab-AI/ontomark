@@ -241,7 +241,10 @@ A refused build exits `1` and writes nothing. `validate` warns at each line.
   label again, and also looks for a name that is partly in it and partly beside
   it. A separate, slower check found no such name missed in 3,000,000
   random texts, a third of them with markup and a third with accents; that is
-  a test, not a proof.
+  a test, not a proof. **Known limit:** a name that stands directly beside such
+  a slug, with nothing but markup or an invisible character in between, can be
+  missed where the slug ends or begins with a hyphen or with a letter of a
+  script written without spaces (ADR-OM-014).
 
 Some names cannot block without stopping every build. They **warn**, with a
 count, and do not block:
