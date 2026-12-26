@@ -13,7 +13,7 @@ use super::tests::vault;
 use super::*;
 use crate::input::page::VaultKind;
 
-const TITLES: [&str; 9] = [
+const TITLES: [&str; 11] = [
     "Wharf Pier Old Wharf",
     "Wharf Old Pier Wharf",
     "Wharf0 Old Wharf",
@@ -23,10 +23,12 @@ const TITLES: [&str; 9] = [
     "Old Wharf0 Wharf",
     "Zinc Café Old Cafe",
     "Cafe Café Zinc Café",
+    "Old 港 Wharf Pier 港",
+    "港 Wharf Pier Old",
 ];
 
 /// Names of one, two, three and four words, and with a `/` or a `:` in them.
-const NAMES: [&str; 13] = [
+const NAMES: [&str; 14] = [
     "wharf",
     "pier",
     "wharf pier",
@@ -40,6 +42,7 @@ const NAMES: [&str; 13] = [
     "café old cafe",
     "cafe café",
     "café",
+    "pier 港",
 ];
 
 /// Public pages whose slugs hold and touch the words of the private `names`.
@@ -241,9 +244,8 @@ fn a_match_that_a_separator_brings_back_hides_no_name() {
     assert!(missed.is_empty(), "missed:\n{}", missed.join("\n"));
 }
 
-/// A page on which many separators change the reading, so that the scan goes
-/// down to single edges: before a slug, a hyphen and a character that is not
-/// seen are read as a space, and with a separator behind them are not.
+/// Before a slug, a hyphen and a character that is not seen are read as a space,
+/// and with a separator behind them are not.
 fn hyphens(lines: usize) -> String {
     "Some words and /old-wharf-pier here and x-\u{200b}old-wharf-pier.md there.\n".repeat(lines)
 }
@@ -253,6 +255,17 @@ fn accents(lines: usize) -> String {
     "Some words and /old-wharf-pier here and /old-wharf-pier\u{301} there.\n".repeat(lines)
 }
 
+/// Behind each slug, two marks that change places when they are read.
+fn marks(lines: usize) -> String {
+    "Some words and /old-wharf-pier here and /old-wharf-pier\u{301}\u{316} there.\n".repeat(lines)
+}
+
+/// A page on which many separators change the reading, so that the scan goes
+/// down to single edges: with one in it, the end tag is text.
+fn tags(lines: usize) -> String {
+    "Some words and /old-wharf-pier here and <i></old-wharf-pier> there.\n".repeat(lines)
+}
+
 /// Alone such a page passes; with a name across an edge at its start, in its
 /// middle or at its end it does not.
 #[test]
@@ -260,7 +273,7 @@ fn a_name_is_found_among_many_slugs_that_change_the_reading() {
     let alone = site(&["wharf pier"], &["Old Wharf Pier"], &[]);
     let titles = ["Old Wharf Pier", "Wharf Pier Old Wharf"];
     let checked = site(&["wharf pier"], &titles, &[]);
-    for page in [hyphens, accents] {
+    for page in [hyphens, accents, marks, tags] {
         for kind in [Kind::Plain, Kind::Value, Kind::Markdown] {
             assert!(!finds(&alone, "wharf pier", &page(20), kind), "{kind:?}");
             for line in [0, 10, 20] {
@@ -272,6 +285,147 @@ fn a_name_is_found_among_many_slugs_that_change_the_reading() {
                 );
             }
         }
+    }
+}
+
+/// A name directly beside a slug, with nothing in between that is read, is
+/// hidden by what the scan leaves of the slug only where the slug hides it.
+#[test]
+fn a_name_directly_beside_a_slug_is_found() {
+    let mut wrong = Vec::new();
+    for (title, text, found) in [
+        (
+            "Zinc 港 Wharf Pier 港",
+            "see /zinc-港-wharf-pier-港**wharf** pier",
+            true,
+        ),
+        (
+            "Zinc 港 Wharf Pier 港",
+            "see /zinc-港-wharf-pier-港\u{200b}wharf pier",
+            true,
+        ),
+        (
+            "港 Wharf Pier Zinc",
+            "see wharf pier\u{200b}港-wharf-pier-zinc.md",
+            true,
+        ),
+        (
+            "港 Wharf Pier Zinc",
+            "see wharf **pier**港-wharf-pier-zinc.md",
+            true,
+        ),
+        (
+            "Old Wharf Pier Old",
+            "see /old-wharf-pier-old-**wharf** pier",
+            true,
+        ),
+        (
+            "Old Wharf Pier Old",
+            "see /old-wharf-pier-old-\u{200b}wharf pier",
+            true,
+        ),
+        (
+            "Old Wharf Pier Old",
+            "see wharf **pier**-old-wharf-pier-old.md",
+            true,
+        ),
+        // Here the name is a part of a longer word.
+        (
+            "Old Wharf Pier Old",
+            "see /old-wharf-pier-old**wharf** pier",
+            false,
+        ),
+        (
+            "Old Wharf Pier Old",
+            "see /old-wharf-pier-old\u{200b}wharf pier",
+            false,
+        ),
+        (
+            "Old Wharf Pier Old",
+            "see wharf **pier**old-wharf-pier-old.md",
+            false,
+        ),
+        // An accent goes with the letter it stands on.
+        (
+            "Old Wharf Pier É",
+            "see /old-wharf-pier-é**wharf** pier",
+            false,
+        ),
+        (
+            "Old Wharf Pier E\u{301}",
+            "see /old-wharf-pier-e\u{301}**wharf** pier",
+            false,
+        ),
+        // Written in another way than the title, it is no address of the page.
+        (
+            "Old Wharf Pier E\u{301}",
+            "see /old-wharf-pier-é and x",
+            true,
+        ),
+        // Nothing but the slug.
+        (
+            "Zinc 港 Wharf Pier 港",
+            "see /zinc-港-wharf-pier-港**x** pier",
+            false,
+        ),
+        (
+            "Old Wharf Pier Old",
+            "see /old-wharf-pier-old-**x** pier",
+            false,
+        ),
+    ] {
+        let checked = site(&["wharf pier"], &[title], &[]);
+        for kind in [Kind::Value, Kind::Markdown] {
+            if finds(&checked, "wharf pier", text, kind) != found {
+                wrong.push(format!("{text:?} {kind:?}, want {found}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "wrong:\n{}", wrong.join("\n"));
+}
+
+/// What is left of a slug keeps its edges, with their marks, and keeps its
+/// neighbours apart.
+#[test]
+fn a_slug_is_cut_down_to_its_edges() {
+    for (text, slug, left) in [
+        ("a/old-pier b", "old-pier", "a/o0r b"),
+        ("a/-old- b", "-old-", "a/-0- b"),
+        ("a/港-old-港b", "港-old-港", "a/港0港b"),
+        // Hebrew points are letters to an address, and stand on the one before.
+        (
+            "a/ש\u{5b8}-ש\u{5b8}b",
+            "ש\u{5b8}-ש\u{5b8}",
+            "a/ש\u{5b8}0ש\u{5b8}b",
+        ),
+    ] {
+        let at = text.find(slug).unwrap();
+        let place = at..at + slug.len();
+        assert_eq!(without(text, std::slice::from_ref(&place)), left);
+    }
+}
+
+/// Where the separators stand in a reading that has none.
+#[test]
+fn a_separator_has_a_place_in_the_text_without_it() {
+    for (whole, apart, places) in [
+        ("ab", "a\u{e000}b", Some(vec![(1, 1)])),
+        ("ab", "ab\u{e000}", Some(vec![(2, 2)])),
+        // The letter that the accent makes.
+        ("aéb", "ae\u{e000}\u{301}b", Some(vec![(1, 3)])),
+        // Read in another order than written, with the separator inside é.
+        ("é\u{316}b", "e\u{e000}\u{301}\u{316}b", Some(vec![(0, 2)])),
+        // The space that hyphens are read as, whatever stands among them.
+        ("a b", "a-\u{e000}b", Some(vec![(1, 2)])),
+        ("a b", "a\u{e000}-b", Some(vec![(1, 1), (1, 2)])),
+        ("a b", "a-\u{e000}-b", Some(vec![(1, 2)])),
+        ("a b", "a\u{e000}b", None),
+        ("ab", "a-\u{e000}b", None),
+        ("ab", "a\u{e000}bc", None),
+    ] {
+        let found = separated(whole, apart);
+        let found = found.map(|at| at.iter().map(|at| (at.start, at.end)).collect::<Vec<_>>());
+        assert_eq!(found, places, "{whole:?} {apart:?}");
     }
 }
 
@@ -287,16 +441,19 @@ fn a_slow_page_warns_and_is_judged_as_any_other() {
         let passed = checked.scan_files(dir.path(), |w| warnings.lock().unwrap().push(w));
         (passed.is_ok(), warnings.into_inner().unwrap())
     };
-    let slow = hyphens(40);
-    let crossing = format!("{slow}See /wharf-pier-old-wharf pier.\n");
+    let slow = tags(120);
+    // Only the rendered text shows this one, and there the tags are read.
+    let crossing = format!("{slow}See /wharf-pier-old-wharf <b>pier</b>.\n");
     let warning = |file: &str| {
         format!(
             "the last scan for private names is slow in {file}: it has read one text there in \
              {SLOW_GROUPS} groups of edges so far"
         )
     };
-    // Accents need no smaller groups, however many there are.
-    assert_eq!(scan("page.md", &accents(200)), (true, vec![]));
+    // These need no smaller groups, however many there are.
+    for page in [hyphens, accents, marks] {
+        assert_eq!(scan("page.md", &page(200)), (true, vec![]));
+    }
     assert_eq!(scan("page.md", &slow), (true, vec![warning("page.md")]));
     assert_eq!(
         scan("page.md", &crossing),
@@ -366,7 +523,12 @@ fn a_name_in_another_letter_case_across_an_edge_does_not_block() {
 fn places_of(name: &str, text: &[char]) -> Vec<Range<usize>> {
     let name: Vec<char> = name.chars().collect();
     // An accent that makes no letter with the one before it belongs to it still.
-    let word = |c: Option<&char>| c.is_some_and(|c| c.is_alphanumeric() || *c == ACCENT);
+    let word =
+        |c: Option<&char>| c.is_some_and(|c| c.is_alphanumeric() || [ACCENT, BELOW].contains(c));
+    // This script has no spaces, so its letters end no word and begin none.
+    let hides = |inside: Option<&char>, beside: Option<&char>| {
+        word(beside) && inside != Some(&'港') && beside != Some(&'港')
+    };
     let run =
         |from: usize, of: fn(char) -> bool| text[from..].iter().take_while(|c| of(**c)).count();
     let ends_at = |start: usize| {
@@ -390,9 +552,9 @@ fn places_of(name: &str, text: &[char]) -> Vec<Range<usize>> {
         Some(at)
     };
     (0..text.len())
-        .filter(|i| *i == 0 || !word(text.get(i - 1)))
+        .filter(|i| *i == 0 || !hides(text.get(*i), text.get(i - 1)))
         .filter_map(|i| ends_at(i).map(|end| i..end))
-        .filter(|place| !word(text.get(place.end)))
+        .filter(|place| !hides(text.get(place.end - 1), text.get(place.end)))
         .collect()
 }
 
@@ -413,10 +575,17 @@ fn slugs_in(name: &str, text: &[char]) -> Vec<Range<usize>> {
                     && letters(t) == letters(part)
             })
     };
+    // A slug keeps no letter but a to z.
+    let slug_of = |title: &str| {
+        let title = title.to_lowercase();
+        let words = title.split(|c: char| !(c.is_ascii_lowercase() || c.is_ascii_digit()));
+        words
+            .filter(|w| !w.is_empty())
+            .collect::<Vec<_>>()
+            .join("-")
+    };
     let slug = |part: &str| {
-        TITLES
-            .iter()
-            .any(|t| t.to_lowercase().replace(' ', "-") == part)
+        TITLES.iter().any(|t| slug_of(t) == part)
             || (!part.contains(char::is_whitespace) && recased(part))
     };
     let whole: String = text.iter().collect();
@@ -479,6 +648,9 @@ impl Piece {
 /// The combining acute accent.
 const ACCENT: char = '\u{301}';
 
+/// The combining grave accent below, which is read in front of [`ACCENT`].
+const BELOW: char = '\u{316}';
+
 /// The letters of the generator's words that make one with [`ACCENT`].
 fn accented(c: char) -> Option<char> {
     match c {
@@ -493,12 +665,26 @@ fn accented(c: char) -> Option<char> {
 enum Expected {
     LetThrough,
     /// `across`: it is there only across the edge of a slug.
+    /// `beside`: only outside the slugs, with one directly beside it that ends or
+    /// begins with a hyphen or an unspaced letter.
     Refuse {
         across: bool,
+        beside: bool,
     },
-    /// The known limit of ADR-OM-014: the `0` that the scan leaves for a slug
-    /// that ends in a hyphen joins the word behind it.
-    Either,
+}
+
+/// The places in the source of the characters that the rendered text shows.
+fn pieces_read(pieces: &[Piece]) -> Vec<usize> {
+    let mut start = 0;
+    let mut out = Vec::new();
+    for piece in pieces {
+        let end = start + piece.source.chars().count();
+        if !piece.shown.is_empty() {
+            out.extend(start..end);
+        }
+        start = end;
+    }
+    out
 }
 
 fn expected(name: &str, pieces: &[Piece], kind: Kind) -> Expected {
@@ -553,26 +739,33 @@ fn expected(name: &str, pieces: &[Piece], kind: Kind) -> Expected {
         }
     }
     let across = |at: &Vec<usize>| slugs.iter().any(|s| at.iter().any(|i| s.contains(i)));
-    let joined = |at: &Vec<usize>| {
+    // Only what is not read stands in between.
+    let read = pieces_read(pieces);
+    let touches = |at: &Vec<usize>| {
+        let (from, to) = (at[0], at[at.len() - 1] + 1);
+        let bare = |c: char| c == '-' || c == '港';
         slugs.iter().any(|s| {
-            let from = source[s.end..at[0].max(s.end)].iter().collect::<String>();
-            source[s.end - 1] == '-' && at[0] >= s.end && !from.contains(char::is_whitespace)
+            (s.end <= from
+                && bare(source[s.end - 1])
+                && !read.iter().any(|i| (s.end..from).contains(i)))
+                || (to <= s.start
+                    && bare(source[s.start])
+                    && !read.iter().any(|i| (to..s.start).contains(i)))
         })
     };
     if outside.is_empty() {
         Expected::LetThrough
-    } else if outside.iter().all(joined) {
-        Expected::Either
     } else {
         Expected::Refuse {
             across: outside.iter().all(across),
+            beside: outside.iter().all(|at| !across(at) && touches(at)),
         }
     }
 }
 
 /// The words of the names, what stands between words, and whole slugs.
 fn plain() -> impl Strategy<Value = Vec<Piece>> {
-    let word = prop::sample::select(vec!["wharf", "pier", "old", "wharf0", "0", "x"]);
+    let word = prop::sample::select(vec!["wharf", "pier", "old", "wharf0", "0", "x", "港"]);
     let mark = prop::sample::select(vec![
         " ", " ", " ", "-", "_", "/", "/ ", ":", " :", "#", "?", ".", ". ", ".md ", "\n", "  ",
     ]);
@@ -604,7 +797,7 @@ fn plain() -> impl Strategy<Value = Vec<Piece>> {
 /// Words and slugs among emphasis, tags, links, entities, `%XX` and characters
 /// that are not seen, each of which can hide a match or bring two words together.
 fn marked() -> impl Strategy<Value = Vec<Piece>> {
-    let word = prop::sample::select(vec!["wharf", "pier", "old", "wharf0", "0", "s"]);
+    let word = prop::sample::select(vec!["wharf", "pier", "old", "wharf0", "0", "s", "港"]);
     let slug = prop::sample::select(TITLES.map(|t| t.to_lowercase().replace(' ', "-")).to_vec());
     let mark = prop::sample::select(vec![
         " ", " ", " ", "-", ", ", "/", "/ ", " :", "?", ".md ", " and ",
@@ -659,6 +852,35 @@ fn marked() -> impl Strategy<Value = Vec<Piece>> {
     })
 }
 
+/// A name directly beside a slug, on either side, with nothing in between but
+/// what is not read, and which of [`NAMES`] it is. The slug's edge is a letter, a
+/// hyphen or an unspaced letter.
+fn directly_beside() -> impl Strategy<Value = (usize, Vec<Piece>)> {
+    let name = prop::sample::select(vec![0_usize, 1, 2, 2, 3, 4]);
+    let slug = prop::sample::select(TITLES.map(|t| t.to_lowercase().replace(' ', "-")).to_vec());
+    let hyphen = prop::sample::select(vec!["", "", "-"]);
+    let unseen = prop::sample::select(vec![
+        Piece::new("\u{200b}", "", ""),
+        Piece::markup("<b></b>"),
+        Piece::markup("<!-- x -->"),
+    ]);
+    let word = prop::sample::select(vec!["", " ", " pier", "s", "-", "港"]);
+    (name, slug, hyphen, unseen, word, any::<bool>()).prop_map(
+        |(i, slug, hyphen, unseen, word, after)| {
+            let name = NAMES[i];
+            let pieces = if after {
+                let slug = Piece::plain(&format!("/{slug}{hyphen}"));
+                [slug, unseen, Piece::plain(name), Piece::plain(word)]
+            } else {
+                let slug = Piece::plain(&format!("{hyphen}{slug}.md"));
+                [Piece::plain(word), Piece::plain(name), unseen, slug]
+            };
+            let pieces = std::iter::once(Piece::plain("x ")).chain(pieces);
+            (i, pieces.collect())
+        },
+    )
+}
+
 /// Words and slugs with accents, written as one character or as two, and an
 /// accent directly behind every other slug.
 fn with_accents() -> impl Strategy<Value = Vec<Piece>> {
@@ -671,6 +893,7 @@ fn with_accents() -> impl Strategy<Value = Vec<Piece>> {
         Some(Piece::plain("\u{301}")),
         Some(Piece::plain("\u{301}")),
         Some(Piece::new("%CC%81", "\u{301}", "%CC%81")),
+        Some(Piece::plain("\u{301}\u{316}")),
     ]);
     let mark = prop::sample::select(vec![" ", " ", " ", " ", "-", "/", ", ", " and "]);
     let piece = prop_oneof![
@@ -699,21 +922,33 @@ fn the_scan_and_a_slow_count_agree_on_names_beside_slugs() {
     config.cases = config.cases.max(15_000);
     let cases = config.cases as usize;
     let kinds = prop::sample::select(vec![Kind::Plain, Kind::Value, Kind::Markdown]);
+    let any = 0..NAMES.len();
+    let has_accent = (0..NAMES.len())
+        .filter(|i| !NAMES[*i].is_ascii())
+        .collect::<Vec<_>>();
+    let accented = prop_oneof![prop::sample::select(has_accent), any.clone()];
     let texts = prop_oneof![
-        plain().prop_map(|pieces| (Kind::Plain, pieces)),
-        (kinds.clone(), marked()),
-        (kinds, with_accents()),
+        3 => (any.clone(), plain()).prop_map(|(i, pieces)| (Kind::Plain, (i, pieces))),
+        3 => (kinds.clone(), (any.clone(), marked())),
+        3 => (kinds.clone(), (accented, with_accents())),
+        1 => (kinds, directly_beside()),
     ];
-    let [refused, crossing, accents, either] = [(); 4].map(|()| Cell::new(0_usize));
+    let [refused, crossing, accents, beside] = [(); 4].map(|()| Cell::new(0_usize));
     let one_more = |count: &Cell<usize>| count.set(count.get() + 1);
     TestRunner::new(config)
-        .run(&(0..NAMES.len(), texts), |(i, (kind, pieces))| {
+        .run(&texts, |(kind, (i, pieces))| {
             let (name, checked) = &checked[i];
             let text: String = pieces.iter().map(|p| p.source.as_str()).collect();
             let refuse = match expected(name, &pieces, kind) {
                 Expected::LetThrough => false,
-                Expected::Refuse { across } => {
+                Expected::Refuse {
+                    across,
+                    beside: near,
+                } => {
                     one_more(&refused);
+                    if near {
+                        one_more(&beside);
+                    }
                     if across {
                         one_more(&crossing);
                         if text.contains(ACCENT) || text.contains("%CC%81") {
@@ -721,10 +956,6 @@ fn the_scan_and_a_slow_count_agree_on_names_beside_slugs() {
                         }
                     }
                     true
-                }
-                Expected::Either => {
-                    one_more(&either);
-                    return Ok(());
                 }
             };
             prop_assert_eq!(
@@ -738,11 +969,11 @@ fn the_scan_and_a_slow_count_agree_on_names_beside_slugs() {
             Ok(())
         })
         .unwrap();
-    let [refused, crossing, accents, either] =
-        [refused, crossing, accents, either].map(|c| c.get());
+    let [refused, crossing, accents, beside] =
+        [refused, crossing, accents, beside].map(|c| c.get());
     println!(
         "{cases} cases, {refused} to refuse, {crossing} only across an edge, \
-         {accents} of them with an accent, {either} not compared"
+         {accents} of them with an accent, {beside} only directly beside a slug"
     );
     assert!(
         crossing * 200 >= cases,
@@ -750,5 +981,5 @@ fn the_scan_and_a_slow_count_agree_on_names_beside_slugs() {
     );
     assert!(accents * 400 >= cases, "too few of them with an accent");
     assert!(refused * 10 <= cases * 9, "too few cases to let through");
-    assert!(either * 100 <= cases, "too many cases not compared");
+    assert!(beside * 200 >= cases, "too few with a name beside a slug");
 }

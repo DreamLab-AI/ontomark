@@ -101,7 +101,7 @@ fn invisible(c: char) -> bool {
 }
 
 /// A character that joins the words of a name in a file name or an address.
-fn joiner(c: char) -> bool {
+pub(super) fn joiner(c: char) -> bool {
     c == '_' || get_general_category(c) == GeneralCategory::DashPunctuation || c == '\u{2212}'
 }
 

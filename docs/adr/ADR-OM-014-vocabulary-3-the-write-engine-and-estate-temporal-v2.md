@@ -837,3 +837,17 @@ This corrects the known limits of the second and third notes of this date. Only 
 ## Re-verification — 2026-12-26 (clippy 1.101)
 
 Re-verified. The only governed change since the previous verification replaces a closure in `crates/ontomark-compile/src/build/page_api.rs` with the value it gave, as clippy 1.101 asks. No output changes.
+
+## Note — 2026-12-26: a name directly beside a slug
+
+This closes the first known limit of the fourth note of 23 December 2026, and the two slow shapes that the third and fourth notes name.
+
+- **What is left of a slug keeps its edges.** The scan read a `0` in place of a slug, and that `0` hid a name directly beside it. It now reads the slug's first and last letter with a `0` between them, so `/zinc-港-wharf-pier-港**wharf** pier` is read as `/z0港**wharf** pier`. A neighbour is hidden only where the slug itself hides it: a hyphen and a letter of a script written without spaces hide nothing. The shapes of that note are refused now, and `/old-wharf-pier-old**wharf** pier` still passes, because there the name is a part of a longer word.
+- **Two more changes of a reading have a place.** Beside a separator a hyphen is not read as a space, and two combining marks can change places. The scan now follows both, and needs no smaller groups for them. In a release build 600 lines with a hyphen and U+200B in front of a slug took 25.6 s of CPU and take 0.03 s; 600 lines with two marks behind a slug took 16.9 s and take 0.02 s. With twice the lines, both take twice as long.
+- **The random texts leave nothing out.** Some now have a name directly beside a slug, on either side, with a hyphen, a letter or an unspaced letter at the slug's edge. Over 3,000,000 texts (seeds 42, 43 and 44) there were 22,089 names only across an edge and 26,687 only directly beside a slug. The scan and the slow check agreed on every text.
+
+**Known limits.**
+
+- One slow shape is left: a slug inside an end tag, as in `<i></old-wharf-pier>`. With a separator in it the tag is text, so the reading changes in more than one place. In a release build 300 such lines take 3.9 s and 600 take 16 s. The page is still judged correctly, and the build warns.
+- Where a separator changes a reading in two places, a name that lies between them is refused, though it may cross no edge. The random texts showed no such case.
+- The search is no proof. It covers the shapes that its generator makes.

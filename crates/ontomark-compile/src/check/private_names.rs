@@ -64,11 +64,13 @@ use std::ops::Range;
 
 use aho_corasick::{AhoCorasick, AhoCorasickBuilder, MatchKind};
 use serde::Serialize;
-use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::{char::canonical_combining_class, UnicodeNormalization};
 
 use crate::build::redact::{PrivateLinks, Tally};
 use crate::check::allowed_names::AllowedNames;
-use crate::check::published_text::{fold, readings, unspaced, word_char, Folded, Kind, Readings};
+use crate::check::published_text::{
+    fold, joiner, readings, unspaced, word_char, Folded, Kind, Readings,
+};
 use crate::input::page::{Page, Vault, VaultKind};
 use crate::input::vocabulary::Vocabulary;
 
@@ -1462,39 +1464,100 @@ const SEPARATOR: char = '\u{e000}';
 /// release build 200 readings of 300 KB take about ten seconds.
 const SLOW_GROUPS: usize = 200;
 
-/// `text` with a `0` for each of `places`, which are in order and apart.
-/// Something stands there still, so its neighbours do not meet.
+/// `text` with each of `places`, which are in order and apart, cut down to its
+/// first and last letter and a `0` between them. What stands beside a place is
+/// then read as it was: a hyphen, or a letter of a script written without
+/// spaces, hides no name beside it, and a `0` there would.
 fn without(text: &str, places: &[Range<usize>]) -> String {
     let mut out = String::with_capacity(text.len());
     let mut done = 0;
     for place in places {
         out.push_str(&text[done..place.start]);
+        let slug = &text[place.clone()];
+        let mark = |c: char| canonical_combining_class(c) != 0;
+        let first = slug
+            .char_indices()
+            .skip(1)
+            .find(|(_, c)| !mark(*c))
+            .map_or(slug.len(), |(at, _)| at);
+        let last = slug.rfind(|c| !mark(c)).unwrap_or(0);
+        out.push_str(&slug[..first]);
         out.push('0');
+        out.push_str(&slug[last..]);
         done = place.end;
     }
     out.push_str(&text[done..]);
     out
 }
 
+/// One character of the decomposed form of a character at `at`.
+struct Part {
+    c: char,
+    at: Range<usize>,
+    first: bool,
+}
+
 /// Where `apart` has a [`SEPARATOR`] that `whole` does not, as places in `whole`:
-/// an empty one between two characters, or that of a letter whose accent the
-/// separator parts from it. `None` when they differ in anything else.
+/// an empty one between two characters, that of a letter whose accent the
+/// separator parts from it, or that of a space for which `apart` has the hyphens
+/// it was read from, as it has beside a separator. `None` when they differ in
+/// anything else.
 fn separated(whole: &str, apart: &str) -> Option<Vec<Range<usize>>> {
-    let mut apart = apart.nfd();
+    let mut apart = apart.nfd().peekable();
     let mut out = Vec::new();
+    // A letter and its marks, which are compared in canonical order.
+    let mut letter: Vec<Part> = Vec::new();
     for (at, c) in whole.char_indices() {
-        for (i, part) in c.nfd().enumerate() {
-            loop {
-                match apart.next()? {
-                    next if next == part => break,
-                    SEPARATOR if i == 0 => out.push(at..at),
-                    SEPARATOR => out.push(at..at + c.len_utf8()),
-                    _ => return None,
-                }
+        let at = at..at + c.len_utf8();
+        for (i, c) in c.nfd().enumerate() {
+            if canonical_combining_class(c) == 0 {
+                letter_separated(&mut letter, &mut apart, &mut out)?;
             }
+            letter.push(Part {
+                c,
+                at: at.clone(),
+                first: i == 0,
+            });
         }
     }
-    apart.all(|c| c == SEPARATOR).then_some(out)
+    letter_separated(&mut letter, &mut apart, &mut out)?;
+    for rest in apart {
+        if rest != SEPARATOR {
+            return None;
+        }
+        out.push(whole.len()..whole.len());
+    }
+    Some(out)
+}
+
+/// [`separated`] for one `letter` with its marks, which it empties.
+fn letter_separated(
+    letter: &mut Vec<Part>,
+    apart: &mut std::iter::Peekable<impl Iterator<Item = char>>,
+    out: &mut Vec<Range<usize>>,
+) -> Option<()> {
+    letter.sort_by_key(|part| canonical_combining_class(part.c));
+    for (i, part) in letter.iter().enumerate() {
+        while apart.next_if_eq(&SEPARATOR).is_some() {
+            let behind = &letter[i..];
+            // A character that has begun in front of the separator.
+            let parted = behind
+                .iter()
+                .find(|p| !p.first && !behind.iter().any(|q| q.first && q.at == p.at));
+            let start = behind.iter().map(|p| p.at.start).min()?;
+            out.push(parted.map_or(start..start, |p| p.at.clone()));
+        }
+        if apart.next_if_eq(&part.c).is_some() {
+            continue;
+        }
+        if part.c != ' ' || apart.next_if(|c| joiner(*c)).is_none() {
+            return None;
+        }
+        while apart.next_if(|c| joiner(*c) || *c == SEPARATOR).is_some() {}
+        out.push(part.at.clone());
+    }
+    letter.clear();
+    Some(())
 }
 
 /// The part of `whole` that `apart` does not have, from the first difference to
@@ -1612,8 +1675,8 @@ impl Checked {
                 unclear = true;
             }
         }
-        // A separator changed more, as where a hyphen is no longer read as a
-        // space, and a match lies somewhere in between: fewer at a time.
+        // A separator changed more, as inside an end tag, which is then text, and
+        // a match lies somewhere in between: fewer at a time.
         unclear && {
             let (first, second) = edges.split_at(edges.len() / 2);
             [first, second]
