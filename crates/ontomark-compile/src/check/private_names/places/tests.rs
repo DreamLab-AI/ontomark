@@ -1,5 +1,6 @@
-//! The placing step alone, apart from the scan: each place that it reports is
-//! that of the slug it is for, or it reports none.
+//! The placing step alone, apart from the scan: in the texts made here, each place
+//! that it reports is that of the slug it is for, or it reports none. The first
+//! known limit of ADR-OM-014's note of 27 December 2026 is a class of other texts.
 
 use std::cell::Cell;
 

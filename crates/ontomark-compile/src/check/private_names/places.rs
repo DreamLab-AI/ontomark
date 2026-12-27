@@ -6,14 +6,15 @@
 //! text reads as: decoded, rendered, folded. To learn where the slug lies
 //! there, it reads a **marked copy** of the text, in which the slug's first and
 //! last letter are swapped for others of the same kind and all else is as it
-//! was. Where the copy reads differently from the original, there the slug
-//! begins or ends.
+//! was. Where the copy reads differently from the original, there the slug is
+//! taken to begin or end.
 //!
 //! The copy answers that one question. [`Marked`] keeps its text to this module,
 //! and all that leaves it are places in the original, so a name can only be
 //! looked for in the original. A copy that reads differently in any other way
-//! [says nothing](Marked::slugs_in), and a slug without a place excuses nothing:
-//! whatever goes wrong here, the build is refused and no name is let through.
+//! [says nothing](Marked::slugs_in), and a slug without a place excuses nothing.
+//! See the first known limit of ADR-OM-014's note of 27 December 2026 for the one
+//! known class of texts where a place can be wrong.
 
 use std::collections::HashMap;
 use std::ops::Range;
