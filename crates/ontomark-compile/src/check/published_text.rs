@@ -383,7 +383,7 @@ impl TokenSink for TextSink {
 }
 
 /// The text of a run of HTML: tags and comments gone, entities decoded.
-fn html_text(html: &str) -> String {
+pub(super) fn html_text(html: &str) -> String {
     let tokenizer = Tokenizer::new(TextSink::default(), TokenizerOpts::default());
     let queue = BufferQueue::default();
     queue.push_back(StrTendril::from_slice(html));
