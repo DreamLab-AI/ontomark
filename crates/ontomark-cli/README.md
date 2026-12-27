@@ -242,8 +242,9 @@ A refused build exits `1` and writes nothing. `validate` warns at each line.
   it. A separate, slower check found no such name, and none
   directly beside a slug, missed in 3,000,000 random texts, most of them with
   markup or accents; that is a test, not a proof. The scan is slow on a page
-  with hundreds of slugs inside end tags, as in `</old-pier>`: the build then
-  warns, and the result is the same (ADR-OM-014).
+  with hundreds of slugs inside end tags, as in `</old-pier>`, or behind a `%`
+  that makes a character of their first two digits, as in `x%2d-old-pier.md`: the
+  build then warns, and the result is the same. ADR-OM-014 has the known limits.
 
 Some names cannot block without stopping every build. They **warn**, with a
 count, and do not block:

@@ -851,3 +851,20 @@ This closes the first known limit of the fourth note of 23 December 2026, and th
 - One slow shape is left: a slug inside an end tag, as in `<i></old-wharf-pier>`. With a separator in it the tag is text, so the reading changes in more than one place. In a release build 300 such lines take 3.9 s and 600 take 16 s. The page is still judged correctly, and the build warns.
 - Where a separator changes a reading in two places, a name that lies between them is refused, though it may cross no edge. The random texts showed no such case.
 - The search is no proof. It covers the shapes that its generator makes.
+
+## Note — 2026-12-27: what a slug makes of the text around it
+
+This corrects the note of 26 December 2026, before any release had it. That note said that a neighbour is hidden only where the slug itself hides it. That was not true: what the scan leaves of a slug can also be read together with the text around it.
+
+- **Codes in front of a slug.** With a private `wharf pier` and a public slug `3a-wharf-pier-zinc`, the text `wharf pier%3a-wharf-pier-zinc.md` passed: `%3a` is read as a colon, but the `3` and the `0` that were left made `%30`, which is a digit. The scan before that note had refused it. The scan now keeps what a code takes of the slug and the character that ends it. This holds for two digits behind `%`, or only one, as in `%3-wharf-pier.md`; for `&#58` and `&#x3a`, which HTML reads without a `;`; and for a name such as `&copy`. A slug has no character that begins a code, so none begins at its end.
+- **Mail addresses.** `<x@old_wharf-pier.md>` is text, because no mail address has a `_` or a letter that is not ASCII, and no part of one has more than 63 characters. What was left of such a slug had neither, so it became a link, whose text joined the word in front of it. The scan now leaves a `_` there.
+- **Labels.** Two slugs could leave the same, so that `[oak-wharf-pier.md]` became a link to what `[old-wharf-pier.md]:` defines. Each slug of a text but the first now has a number in what is left of it.
+- **The random texts have codes in front of slugs**, in Markdown and in HTML, one text in eleven. Over 3,000,000 texts (seeds 42, 43 and 44) the scan and the slow check agreed on every one, 15,592 of them with a name only across an edge and 25,202 with one only directly beside a slug whose edge is a hyphen or an unspaced letter.
+
+**Known limits.** These replace the list of the note of 26 December 2026.
+
+- Two slow shapes are left, not one. In both a separator at the edge of a slug changes more of the reading. In a release build, at 300, 600 and 1,200 lines: a slug inside an end tag, as in `<i></old-wharf-pier>`, takes 3.8, 15.6 and 65 s of CPU; a slug whose first two digits a `%` in front makes a character of, as in `x%2d-wharf-pier.md` with the public slug `2d-wharf-pier`, takes 4.8, 19 and 85 s. Both were as slow before. The pages are judged correctly, and the build warns.
+- A name between two places where separators change a reading is refused, though it may cross no edge. With a private `wharf pier` and a public `Old Wharf Pier`, the text `**x /old-wharf-pier-**here y` is refused, and no name stands outside the slug.
+- What is left of a slug can itself spell a private name, and the text is then refused. A private `z0f wharf`, a public slug `z0f-wharf-old-wharf-of` and the text `/z0f-wharf-old-wharf-of wharf` show it. So does a private `copy` with the text `x&copy-editing-pier.md`, where the `copy` stays.
+- The list of what a slug makes of the text around it was made by hand. No other case is known, and a case that it leaves out could hide a name.
+- The search is no proof. It covers the shapes that its generator makes.

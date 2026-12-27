@@ -13,7 +13,7 @@ use super::tests::vault;
 use super::*;
 use crate::input::page::VaultKind;
 
-const TITLES: [&str; 11] = [
+const TITLES: [&str; 15] = [
     "Wharf Pier Old Wharf",
     "Wharf Old Pier Wharf",
     "Wharf0 Old Wharf",
@@ -25,6 +25,11 @@ const TITLES: [&str; 11] = [
     "Cafe Café Zinc Café",
     "Old 港 Wharf Pier 港",
     "港 Wharf Pier Old",
+    // Each begins as a code does that something in front of it opens.
+    "3a Wharf Pier",
+    "3 Pier Wharf",
+    "58 Wharf Pier Old",
+    "Copy Wharf Pier",
 ];
 
 /// Names of one, two, three and four words, and with a `/` or a `:` in them.
@@ -382,6 +387,144 @@ fn a_name_directly_beside_a_slug_is_found() {
         }
     }
     assert!(wrong.is_empty(), "wrong:\n{}", wrong.join("\n"));
+}
+
+/// A code in front of a slug takes its first characters. What is left of the slug
+/// must not make another code of it, one that is a letter or a digit.
+#[test]
+fn a_name_in_front_of_a_code_that_a_slug_ends_is_found() {
+    let mut wrong = Vec::new();
+    let plain = [Kind::Plain, Kind::Value, Kind::Markdown];
+    let mut look = |titles: &[&str], text: &str, kinds: &[Kind], want: bool| {
+        let checked = site(&["wharf pier"], titles, &[]);
+        for kind in kinds.iter().copied() {
+            if finds(&checked, "wharf pier", text, kind) != want {
+                wrong.push(format!("{text:?} {kind:?}, want {want}"));
+            }
+        }
+    };
+    // Two digits, one, or none, as `%3a`, `%3-` and `%x`.
+    let pairs = ["3a", "3d", "5b", "5c", "7b", "2d", "20", "3", "4", "a", "x"];
+    // With and without what makes a code of `&#` and of `&`.
+    let references = [
+        "58", "x3a", "45", "x2d", "x", "x3", "5", "0", "copy", "nbsp", "amp", "co",
+    ];
+    for (open, starts) in [("%", &pairs[..]), ("&#", &references), ("&", &references)] {
+        for start in starts {
+            let title = format!("{start} Wharf Pier Zinc");
+            let slug = format!("{start}-wharf-pier-zinc");
+            look(
+                &[&title],
+                &format!("see wharf pier{open}{slug}.md"),
+                &plain,
+                true,
+            );
+            // Only HTML reads a code without its `;`, and only there is this a name.
+            let text = format!("<p>wharf <b>pier</b>{open}{slug}.md</p>");
+            look(&[&title], &text, &plain[1..], true);
+            // Nothing but the slug.
+            look(&[&title], &format!("see x{open}{slug}.md"), &plain, false);
+            look(
+                &[&title],
+                &format!("<p>x{open}{slug}.md</p>"),
+                &plain,
+                false,
+            );
+        }
+    }
+    // A `0` and the last letter would make a white space of `&#x`, and the name
+    // behind it is a part of a longer word.
+    let text = "<p>&#x-wharf-pier-c<b>wharf</b> pier</p>";
+    look(&["X Wharf Pier C"], text, &plain[1..], false);
+    // A code behind a slug begins behind it.
+    for (code, want) in [("%3a", true), ("%2d", true), ("%20", true), ("%61", false)] {
+        let titles = ["Old Wharf Pier 3"];
+        let text = format!("see /old-wharf-pier-3{code}wharf pier");
+        let checked = site(&["wharf pier"], &titles, &[]);
+        if finds(&checked, "wharf pier", &text, Kind::Plain) != want {
+            wrong.push(format!("{text:?}, want {want}"));
+        }
+    }
+    assert!(wrong.is_empty(), "wrong:\n{}", wrong.join("\n"));
+}
+
+/// A slug that is all code excuses its own name, and none beside it.
+#[test]
+fn a_slug_that_is_all_code_is_excused_alone() {
+    let checked = site(&["xfacade"], &["Xfacade"], &[]);
+    for kind in [Kind::Value, Kind::Markdown] {
+        assert!(!finds(&checked, "xfacade", "see &#xfacade; x", kind));
+        assert!(finds(
+            &checked,
+            "xfacade",
+            "see **xfa**cade&#xfacade; x",
+            kind
+        ));
+        assert!(finds(
+            &checked,
+            "xfacade",
+            "see &#xfacade;**xfa**cade x",
+            kind
+        ));
+    }
+}
+
+/// `<x@old_pier.md>` is text: no mail address has a `_`. Without it the text would
+/// be a link, whose own text would go on where the name in front ends.
+#[test]
+fn a_slug_that_makes_text_of_an_address_still_does() {
+    let mut missed = Vec::new();
+    let long_title = format!("Wharf Pier{}", " Old".repeat(16));
+    for (title, slug) in [
+        ("Old_Wharf Pier", "old_wharf-pier"),
+        ("Old 港 Wharf Pier", "old-港-wharf-pier"),
+        // A part of an address has at most 63 characters.
+        (&long_title, &long_title.to_lowercase().replace(' ', "-")),
+    ] {
+        let checked = site(&["wharf pier"], &[title], &[]);
+        for text in [
+            format!("see wharf **pier**</{slug}>s"),
+            format!("see wharf **pier**<x@{slug}.md>s"),
+        ] {
+            for kind in [Kind::Value, Kind::Markdown] {
+                if !finds(&checked, "wharf pier", &text, kind) {
+                    missed.push(format!("{text:?} {kind:?}"));
+                }
+            }
+        }
+    }
+    assert!(missed.is_empty(), "missed:\n{}", missed.join("\n"));
+}
+
+/// `[oak-wharf-pier.md]` is a link only where that label is defined. What is left
+/// of two slugs must not be one label.
+#[test]
+fn two_slugs_do_not_become_one_label() {
+    let titles = ["Old Wharf Pier", "Oak Wharf Pier"];
+    let checked = site(&["wharf pier"], &titles, &[]);
+    for (label, want) in [("oak-wharf-pier", true), ("old-wharf-pier", false)] {
+        let text = format!("x [{label}.md]s y\n\n[old-wharf-pier.md]: u\n");
+        assert!(
+            !finds(&checked, "wharf pier", &text, Kind::Markdown),
+            "{text:?}"
+        );
+        // Behind a link its text goes on, and hides the name.
+        let text = format!("wharf **pier**[{label}.md] y\n\n[old-wharf-pier.md]: u\n");
+        assert_eq!(
+            finds(&checked, "wharf pier", &text, Kind::Markdown),
+            want,
+            "{text:?}"
+        );
+    }
+}
+
+/// The accent of a letter that begins behind a separator is behind it too.
+#[test]
+fn a_slug_that_begins_with_an_accented_letter_passes() {
+    let checked = site(&["é wharf"], &["É Wharf Zinc"], &[]);
+    for kind in [Kind::Plain, Kind::Value, Kind::Markdown] {
+        assert!(!finds(&checked, "é wharf", "see /é-wharf-zinc x", kind));
+    }
 }
 
 /// What is left of a slug keeps its edges, with their marks, and keeps its
@@ -881,6 +1024,43 @@ fn directly_beside() -> impl Strategy<Value = (usize, Vec<Piece>)> {
     )
 }
 
+/// A name in front of a code that takes the first characters of a slug, and which
+/// of [`NAMES`] it is. HTML reads a code without its `;`, and Markdown does not.
+fn coded_slug() -> impl Strategy<Value = (usize, Vec<Piece>)> {
+    let name = prop::sample::select(vec![0_usize, 1, 2, 2, 2, 3, 4]);
+    let code = prop::sample::select(vec![
+        ("%3a", ":", "%3a", "-wharf-pier"),
+        ("%3", "%3", "%3", "-pier-wharf"),
+        ("&#58", "&#58", ":", "-wharf-pier-old"),
+        ("&#3", "&#3", "\u{3}", "-pier-wharf"),
+        ("&copy", "&copy", "©", "-wharf-pier"),
+    ]);
+    let after = prop::sample::select(vec!["", " ", " pier", " wharf pier"]);
+    (name, code, after, any::<bool>(), any::<bool>()).prop_map(
+        |(i, (code, decoded, shown, rest), after, html, split)| {
+            let mut pieces = vec![if html {
+                Piece::markup("<p>")
+            } else {
+                Piece::plain("x ")
+            }];
+            match NAMES[i].split_once(' ') {
+                Some((first, rest)) if split => pieces.extend([
+                    Piece::plain(&format!("{first} ")),
+                    Piece::markup("<b>"),
+                    Piece::plain(rest),
+                    Piece::markup("</b>"),
+                ]),
+                _ => pieces.push(Piece::plain(NAMES[i])),
+            }
+            pieces.extend([
+                Piece::new(code, decoded, if html { shown } else { code }),
+                Piece::plain(&format!("{rest}.md{after}")),
+            ]);
+            (i, pieces)
+        },
+    )
+}
+
 /// Words and slugs with accents, written as one character or as two, and an
 /// accent directly behind every other slug.
 fn with_accents() -> impl Strategy<Value = Vec<Piece>> {
@@ -931,7 +1111,8 @@ fn the_scan_and_a_slow_count_agree_on_names_beside_slugs() {
         3 => (any.clone(), plain()).prop_map(|(i, pieces)| (Kind::Plain, (i, pieces))),
         3 => (kinds.clone(), (any.clone(), marked())),
         3 => (kinds.clone(), (accented, with_accents())),
-        1 => (kinds, directly_beside()),
+        1 => (kinds.clone(), directly_beside()),
+        1 => (kinds, coded_slug()),
     ];
     let [refused, crossing, accents, beside] = [(); 4].map(|()| Cell::new(0_usize));
     let one_more = |count: &Cell<usize>| count.set(count.get() + 1);
@@ -976,7 +1157,7 @@ fn the_scan_and_a_slow_count_agree_on_names_beside_slugs() {
          {accents} of them with an accent, {beside} only directly beside a slug"
     );
     assert!(
-        crossing * 200 >= cases,
+        crossing * 250 >= cases,
         "too few cases of the kind this is for"
     );
     assert!(accents * 400 >= cases, "too few of them with an accent");

@@ -59,7 +59,7 @@
 //! number. The names are printed at a local terminal only, on request.
 
 use std::cell::Cell;
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 
 use aho_corasick::{AhoCorasick, AhoCorasickBuilder, MatchKind};
@@ -69,7 +69,7 @@ use unicode_normalization::{char::canonical_combining_class, UnicodeNormalizatio
 use crate::build::redact::{PrivateLinks, Tally};
 use crate::check::allowed_names::AllowedNames;
 use crate::check::published_text::{
-    fold, joiner, readings, unspaced, word_char, Folded, Kind, Readings,
+    fold, html_text, joiner, readings, unspaced, word_char, Folded, Kind, Readings,
 };
 use crate::input::page::{Page, Vault, VaultKind};
 use crate::input::vocabulary::Vocabulary;
@@ -1464,13 +1464,47 @@ const SEPARATOR: char = '\u{e000}';
 /// release build 200 readings of 300 KB take about ten seconds.
 const SLOW_GROUPS: usize = 200;
 
+/// How much of the slug at `place` a code in front of it takes, in bytes, with
+/// the character that ends the code: `3a-` of `%3a-old-pier`, `58-` of
+/// `&#58-old-pier`, `copy-` of `&copy-old-pier`. Without that character, what
+/// stands behind could make the code another one. A slug holds no character that
+/// begins a code.
+fn coded(text: &str, place: &Range<usize>) -> usize {
+    let (before, slug) = (&text[..place.start], &text[place.clone()]);
+    let through = |code: usize| {
+        let end = slug[code..].chars().next();
+        code + end.map_or(0, char::len_utf8)
+    };
+    if before.ends_with('%') {
+        let digits = slug.bytes().take(2).take_while(u8::is_ascii_hexdigit);
+        return through(digits.count());
+    }
+    let Some(open) = ["&#", "&"].iter().find(|open| before.ends_with(**open)) else {
+        return 0;
+    };
+    let source = format!("{open}{slug}");
+    let read = html_text(&source);
+    if read == source {
+        // `&#x` begins a code that a digit would complete.
+        let begun = *open == "&#" && slug.starts_with('x');
+        return if begun { through(1) } else { 0 };
+    }
+    // One character is read for the code, and the rest as it is.
+    let rest = read.chars().next().map_or(0, |c| read.len() - c.len_utf8());
+    through(slug.len().saturating_sub(rest))
+}
+
 /// `text` with each of `places`, which are in order and apart, cut down to its
 /// first and last letter and a `0` between them. What stands beside a place is
 /// then read as it was: a hyphen, or a letter of a script written without
-/// spaces, hides no name beside it, and a `0` there would.
+/// spaces, hides no name beside it, and a `0` there would. What a code in front
+/// takes is kept too, and a `_` where the slug has what no mail address may have,
+/// a part of more than 63 characters included: `<x@old_pier.md>` is text.
+/// Each slug but the first has a number, so that two of them are not one label.
 fn without(text: &str, places: &[Range<usize>]) -> String {
     let mut out = String::with_capacity(text.len());
     let mut done = 0;
+    let mut numbers = HashMap::new();
     for place in places {
         out.push_str(&text[done..place.start]);
         let slug = &text[place.clone()];
@@ -1481,8 +1515,19 @@ fn without(text: &str, places: &[Range<usize>]) -> String {
             .find(|(_, c)| !mark(*c))
             .map_or(slug.len(), |(at, _)| at);
         let last = slug.rfind(|c| !mark(c)).unwrap_or(0);
+        let first = first.max(coded(text, place));
         out.push_str(&slug[..first]);
         out.push('0');
+        let next = numbers.len();
+        let number = *numbers.entry(slug).or_insert(next);
+        if number > 0 {
+            out.push_str(&number.to_string());
+        }
+        let inner = slug.get(first..last).unwrap_or_default();
+        let long = |label: &str| label.len() > 63;
+        if inner.contains(|c: char| c == '_' || !c.is_ascii()) || slug.split('.').any(long) {
+            out.push_str("_0");
+        }
         out.push_str(&slug[last..]);
         done = place.end;
     }
