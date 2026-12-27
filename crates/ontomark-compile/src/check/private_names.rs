@@ -58,19 +58,20 @@
 //! finding carries the public page, the line and a count, and a name is a
 //! number. The names are printed at a local terminal only, on request.
 
-use std::cell::Cell;
+use std::cell::{Cell, OnceCell};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::ops::Range;
 
 use aho_corasick::{AhoCorasick, AhoCorasickBuilder, MatchKind};
 use serde::Serialize;
-use unicode_normalization::UnicodeNormalization;
 
 use crate::build::redact::{PrivateLinks, Tally};
 use crate::check::allowed_names::AllowedNames;
 use crate::check::published_text::{fold, readings, unspaced, word_char, Folded, Kind, Readings};
 use crate::input::page::{Page, Vault, VaultKind};
 use crate::input::vocabulary::Vocabulary;
+
+mod places;
 
 /// The code of a private name in public text.
 pub const CODE: &str = "PRIVATE_NAME_IN_PUBLIC_TEXT";
@@ -1452,174 +1453,110 @@ fn unescape_turtle(text: &str) -> String {
     out
 }
 
-/// What [`Checked::parted`] puts at the edge of a slug. It ends a word, as any
-/// character that is no letter or digit does, and is not punctuation, which
-/// could make or end emphasis. No text has a use for it: it is a private one.
-const SEPARATOR: char = '\u{e000}';
+/// What an address can have behind a slug.
+const EXTENSIONS: [&str; 3] = [".md", ".json", ".html"];
 
-/// The scan warns when one text needs so many groups of edges. Each group is one
-/// more reading of the text, and most texts need one for each excused name. In a
-/// release build 200 readings of 300 KB take about ten seconds.
-const SLOW_GROUPS: usize = 200;
+/// The scan warns when it reads one text so many times. Most texts need one more
+/// reading for each excused name. In a release build 200 readings of 300 KB take
+/// about ten seconds.
+const SLOW_READINGS: usize = 200;
 
-/// `text` with a `0` for each of `places`, which are in order and apart.
-/// Something stands there still, so its neighbours do not meet.
-fn without(text: &str, places: &[Range<usize>]) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut done = 0;
-    for place in places {
-        out.push_str(&text[done..place.start]);
-        out.push('0');
-        done = place.end;
-    }
-    out.push_str(&text[done..]);
-    out
+/// One reading of a written text, and each place there of one private name that
+/// nothing explains so far.
+struct Sighting<'a> {
+    original: &'a places::Original,
+    left: Vec<Range<usize>>,
 }
 
-/// Where `apart` has a [`SEPARATOR`] that `whole` does not, as places in `whole`:
-/// an empty one between two characters, or that of a letter whose accent the
-/// separator parts from it. `None` when they differ in anything else.
-fn separated(whole: &str, apart: &str) -> Option<Vec<Range<usize>>> {
-    let mut apart = apart.nfd();
-    let mut out = Vec::new();
-    for (at, c) in whole.char_indices() {
-        for (i, part) in c.nfd().enumerate() {
-            loop {
-                match apart.next()? {
-                    next if next == part => break,
-                    SEPARATOR if i == 0 => out.push(at..at),
-                    SEPARATOR => out.push(at..at + c.len_utf8()),
-                    _ => return None,
-                }
-            }
-        }
+/// Take out of `seen` each name that lies inside a slug at one of `at` in `text`.
+fn excuse(text: &str, kind: Kind, at: &[Range<usize>], seen: &mut [Sighting], one_more: &dyn Fn()) {
+    let mut open: Vec<&mut Sighting> = seen.iter_mut().filter(|s| !s.left.is_empty()).collect();
+    if open.is_empty() {
+        return;
     }
-    apart.all(|c| c == SEPARATOR).then_some(out)
-}
-
-/// The part of `whole` that `apart` does not have, from the first difference to
-/// the last. It is empty where `apart` only has more.
-fn changed(whole: &str, apart: &str) -> Range<usize> {
-    let (whole, apart) = (whole.as_bytes(), apart.as_bytes());
-    let same = |(a, b): &(&u8, &u8)| a == b;
-    let start = whole.iter().zip(apart).take_while(same).count();
-    let rest = whole[start..].iter().rev().zip(apart[start..].iter().rev());
-    start..whole.len() - rest.take_while(same).count()
+    let originals: Vec<&places::Original> = open.iter().map(|s| s.original).collect();
+    let mut unclear = false;
+    let found = places::slugs_in(text, kind, at, &originals, one_more);
+    for (seen, slugs) in open.iter_mut().zip(found) {
+        let Some(slugs) = slugs else {
+            unclear = true;
+            continue;
+        };
+        seen.left.retain(|name| {
+            let next = slugs.partition_point(|slug| slug.end < name.end);
+            slugs.get(next).is_none_or(|slug| slug.start > name.start)
+        });
+    }
+    // One of the slugs is also something else, as the name of an HTML element or
+    // the label of a link: fewer at a time.
+    if unclear && at.len() > 1 {
+        let (first, second) = at.split_at(at.len() / 2);
+        excuse(text, kind, first, seen, one_more);
+        excuse(text, kind, second, seen, one_more);
+    }
 }
 
 impl Checked {
     /// The private names that block, in a written `text`, that nothing explains.
     /// An excuse is for one name in one place: what the build made from public
-    /// text ([`Checked::known_places`]) is taken out, and the rest is read again.
-    /// A name that lies across the edge of such a place is not excused by it.
-    /// `slow` is called once, with the number of groups so far, when the text
-    /// needs [`SLOW_GROUPS`] of them.
+    /// text ([`Checked::known_places`]) excuses the names inside it, and no name
+    /// beside it or across its edge. `slow` is called once, with the number of
+    /// readings so far, when the text needs [`SLOW_READINGS`] of them.
     fn unexpected(&self, text: &str, kind: Kind, slow: impl Fn(usize)) -> Vec<usize> {
-        let groups = Cell::new(0);
+        let count = Cell::new(0);
         let one_more = || {
-            groups.set(groups.get() + 1);
-            if groups.get() == SLOW_GROUPS {
-                slow(SLOW_GROUPS);
+            count.set(count.get() + 1);
+            if count.get() == SLOW_READINGS {
+                slow(SLOW_READINGS);
             }
         };
-        let blocking = |text: &Readings| -> BTreeSet<usize> {
-            let hits = self.names.matcher.hits(text);
-            let hits = hits.into_iter().filter(|h| h.found == Found::Name);
-            hits.map(|h| h.name).collect()
-        };
-        let whole = readings(text, 1, kind);
-        blocking(&whole)
-            .into_iter()
-            .filter(|name| !self.permitted.contains(name))
-            .filter(|name| {
-                let places = self.known_places(*name, text);
-                places.is_empty()
-                    || blocking(&readings(&without(text, &places), 1, kind)).contains(name)
-                    || self.crosses_an_edge(*name, (text, &whole), kind, &places, &one_more)
-            })
-            .collect()
-    }
-
-    /// `true` when `name` lies across the edge of one of `places` in `text`:
-    /// `wharf pier` in `/wharf-pier-old-wharf pier`.
-    fn crosses_an_edge(
-        &self,
-        name: usize,
-        (text, whole): (&str, &Readings),
-        kind: Kind,
-        places: &[Range<usize>],
-        one_more: &dyn Fn(),
-    ) -> bool {
-        // Nothing stands beside the whole text.
-        if matches!(places, [place] if *place == (0..text.len())) {
-            return false;
-        }
-        // It could not be told from the name's own.
-        if self.names.matcher.names()[name].key.contains(SEPARATOR) {
-            return true;
-        }
-        let edges: Vec<usize> = places.iter().flat_map(|p| [p.start, p.end]).collect();
-        self.parted(name, (text, whole), kind, &edges, one_more)
-    }
-
-    /// `true` when a [`SEPARATOR`] at one of `edges` parts a `name` that a reading
-    /// of `text` shows. A separator can also bring a match back, so to count
-    /// them is not enough: where it stands in the reading decides, or, for one
-    /// edge that changes more than that, whether a match reaches into the change.
-    fn parted(
-        &self,
-        name: usize,
-        (text, whole): (&str, &Readings),
-        kind: Kind,
-        edges: &[usize],
-        one_more: &dyn Fn(),
-    ) -> bool {
-        one_more();
-        let mut apart = String::with_capacity(text.len() + edges.len());
-        let mut done = 0;
-        for edge in edges {
-            apart.push_str(&text[done..*edge]);
-            apart.push(SEPARATOR);
-            done = *edge;
-        }
-        apart.push_str(&text[done..]);
-        let apart = readings(&apart, 1, kind);
-
-        let mut unclear = false;
-        let names = whole.names.iter().enumerate().map(|(i, reading)| {
-            // A reading that shows the same as the one before it is left out.
-            let last = &apart.names[apart.names.len() - 1];
-            (reading, apart.names.get(i).unwrap_or(last), false)
-        });
-        for (whole, apart, slugs) in
-            std::iter::once((&whole.slugs, &apart.slugs, true)).chain(names)
-        {
-            let found = self.names.matcher.places(name, whole, slugs);
-            if found.is_empty() {
-                continue;
-            }
-            let exact = separated(&whole.text, &apart.text);
-            let clear = exact.is_some() || edges.len() == 1;
-            let at = exact.unwrap_or_else(|| vec![changed(&whole.text, &apart.text)]);
-            let parted = |m: &Range<usize>| {
-                let next = at.partition_point(|at| at.end <= m.start);
-                at.get(next).is_some_and(|at| at.start < m.end)
+        let read = readings(text, 1, kind);
+        let hits = self.names.matcher.hits(&read).into_iter();
+        let blocking: BTreeSet<usize> = hits
+            .filter(|h| h.found == Found::Name && !self.permitted.contains(&h.name))
+            .map(|h| h.name)
+            .collect();
+        // Taken apart when a name is first seen in it.
+        let slugs = std::iter::once(&read.slugs);
+        let originals: Vec<(&Folded, OnceCell<places::Original>)> = slugs
+            .chain(&read.names)
+            .map(|folded| (folded, OnceCell::new()))
+            .collect();
+        let excused = |name: usize| {
+            let at = self.known_places(name, text);
+            let whole = match &at[..] {
+                [] => return false,
+                [at] if at.start == 0 => Some(&text[at.end..]),
+                _ => None,
             };
-            if found.iter().any(parted) {
-                if clear {
-                    return true;
-                }
-                unclear = true;
+            // Nothing stands beside the whole text but its extension: all that a
+            // reading shows in front of that is the text's own.
+            if let Some(rest) = whole.filter(|rest| rest.is_empty() || EXTENSIONS.contains(rest)) {
+                return originals.iter().enumerate().all(|(i, (folded, _))| {
+                    let own = folded
+                        .text
+                        .trim_end()
+                        .strip_suffix(rest)
+                        .map_or(0, str::len);
+                    let places = self.names.matcher.places(name, folded, i == 0);
+                    places.iter().all(|at| at.end <= own)
+                });
             }
-        }
-        // A separator changed more, as where a hyphen is no longer read as a
-        // space, and a match lies somewhere in between: fewer at a time.
-        unclear && {
-            let (first, second) = edges.split_at(edges.len() / 2);
-            [first, second]
-                .into_iter()
-                .any(|edges| self.parted(name, (text, whole), kind, edges, one_more))
-        }
+            let mut seen = Vec::new();
+            for (i, (folded, original)) in originals.iter().enumerate() {
+                let left = self.names.matcher.places(name, folded, i == 0);
+                if !left.is_empty() {
+                    let original = original.get_or_init(|| places::Original::new(i, folded));
+                    seen.push(Sighting { original, left });
+                }
+            }
+            excuse(text, kind, &at, &mut seen, &one_more);
+            seen.iter().all(|s| s.left.is_empty())
+        };
+        blocking
+            .into_iter()
+            .filter(|name| !excused(*name))
+            .collect()
     }
 
     /// Where the build wrote a public page's slug, or a public value in a letter
@@ -1635,7 +1572,7 @@ impl Checked {
                 && (self.public_slugs.contains(t) || is_value(t))
         };
         let stem = |t: &str| {
-            [".md", ".json", ".html"]
+            EXTENSIONS
                 .iter()
                 .find_map(|extension| t.strip_suffix(extension))
                 .map(str::len)
@@ -1698,10 +1635,10 @@ impl Checked {
         let texts = written_texts(root)?;
         let found: Vec<(String, String)> = in_parallel(&texts, |(path, text, kind)| {
             let names = self
-                .unexpected(text, *kind, |groups| {
+                .unexpected(text, *kind, |times| {
                     warn(format!(
                         "the last scan for private names is slow in {}: it has read one text \
-                         there in {groups} groups of edges so far",
+                         there {times} times so far",
                         shown(path)
                     ));
                 })

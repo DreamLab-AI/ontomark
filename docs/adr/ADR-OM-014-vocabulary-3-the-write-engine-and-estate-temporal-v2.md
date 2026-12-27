@@ -837,3 +837,49 @@ This corrects the known limits of the second and third notes of this date. Only 
 ## Re-verification — 2026-12-26 (clippy 1.101)
 
 Re-verified. The only governed change since the previous verification replaces a closure in `crates/ontomark-compile/src/build/page_api.rs` with the value it gave, as clippy 1.101 asks. No output changes.
+
+## Note — 2026-12-27: a name is judged by its place in the text as it is read
+
+This is the rule by which the last scan excuses a name inside a public page's slug. It stands in place of the rules for edges, separators and neighbours in the notes of 23 December 2026. One rule for every kind of text is easier to reason about than several with special cases: a name has a place, a slug has a place, and the one is inside the other or it is not.
+
+**The rule.** A private name is excused only where the text itself, as it is read, shows it wholly inside a public slug. The scan knows where a slug stands in the text as written (`known_places`). To learn where it lies in what the text reads as, it reads one marked copy, in which the first and the last letter of each slug are swapped for another of the same kind: an ASCII letter for an ASCII letter, a digit for a digit, any other letter for one that is not ASCII. All else stays, every hyphen, full stop and `_` included, and the slug is as long as before. (A letter with an accent becomes a letter and an accent. The two limits on length, 32 for a link's scheme and 63 for a part of a mail address, are for ASCII alone, so they never meet one.)
+
+- **The copy says where, and nothing else.** The two readings line up when, with accents taken apart, they have the same characters in the same places but for a start mark and an end mark in turn, each for a letter. From the one to the other the original must then spell a slug that was marked, with only a space or the slug's own marks between its words. If the readings do not line up, the slugs are tried in halves; one that does not line up alone excuses nothing.
+- **No name is looked for in the copy.** `check/private_names/places.rs` keeps the copy's text to itself (`Marked`) and gives out places in the original only. So a letter that is swapped in cannot complete a private name. It can change how the copy is read, and with that where a slug is placed: see the first known limit.
+- **Without a place there is no excuse.** A place can only take a name off the list of those that are refused. No place, or places that disagree, take none off.
+
+**Several slugs in one text.** One copy marks them all. A slug's place in the source ends where the address part ends, so two places never overlap there: a public slug inside a longer part is no place, and a longer slug that holds a shorter one is one place. In a reading two slugs can touch. A start mark is never an end mark and they must come in turn, so touching slugs keep their own edges, and what lies between a start and an end must spell one slug. A name that lies in two slugs is in neither. Where two slugs of a text have the same letters and it is not clear which one stands there, the shorter place counts.
+
+**The whole text.** A text of one line that is itself a public value, or a slug, with or without `.md`, `.json` or `.html` behind it, needs no copy: all that a reading shows in front of that extension is the text's own.
+
+**Edges.** The marks are on the first and the last letter or digit. A hyphen, a full stop or a `_` outside them is not in the place, so a private name that begins or ends with that very mark is refused. A slug in which a code leaves one letter has no place. Nor has one that begins or ends with a character read as more than letters, as `½`. The accents of the last letter are in the place when they are the slug's own; a letter that an accent from outside is read into is not.
+
+**A code in front of a slug.** `%3a-old-pier`, `&#58-old-pier` and `&copy-old-pier` take the slug's first characters. Not every reading decodes them, so there is one copy with the mark behind such a code and one with a letter, `j` or `k`, in place of its first character. Neither letter is a hexadecimal digit, and none of the HTML names that are read without a `;` begins with one or goes on with one from another such name. A test runs all of them, and every name with its `;`, through both copies: with the mark on the first letter nothing is a reference, and with the mark behind a reference it stays the same one. Where a `;` ends a longer name, as in `&gtcir;`, the copy does not line up. A slug that is all code, as `&#xfacade;`, shows no letter where it is decoded, so nothing is excused there; where it is not decoded it lines up.
+
+**What the copy keeps: an argument, not a proof.** Length, punctuation and the kind of each character decide most of what Markdown, HTML and `%XX` make of a text, and the copy keeps all three. What depends on the letters themselves is the name of an HTML element, a reference, a link's label and the letters of a code. Where one of them changes the reading, the two normally differ in more than the marks, and nothing is excused. They need not: the first known limit is a class of texts in which they line up all the same. What bounds it is the spelling check, which takes nothing for a slug but the words of one that stands in the same text.
+
+**Tests.**
+
+- `places/tests.rs` tests the placing step alone. Over random texts, each place it gives is the one that a slow search finds for that slug, or it gives none.
+- `crossing.rs` keeps the slow check of the whole scan, and leaves no text out. A second search puts 48 slugs into 86 kinds of surroundings with 26 neighbours. What it wants comes from the same text with the name inside the slug spoilt: a name that is still found stands outside the slug.
+- A third test makes copies by hand and asks for each condition of "line up" alone.
+- With seeds 42, 43 and 44, 3,000,000 texts for each of the three searches: no name was missed and no slug had a wrong place. In the slow check of the whole scan, 15,592 texts had a name only across an edge and 25,202 only directly beside a slug whose edge is a hyphen or an unspaced letter. In the search over surroundings 828,936 texts had a name outside the slug, and each was refused. The placing step gave 12,720,080 places. In that last search every copy lined up; the tests with named cases cover a copy that does not.
+- This is a search and no proof. It covers the shapes that its generators make.
+
+**Cost.** Most texts are read once more for each excused name. With a code in front of a slug they are read twice more, or three times where both kinds of code are there. A text that is a slug or a value as a whole is not read again. In a release build, in seconds of CPU at 300, 600 and 1,200 lines:
+
+| Each line has a slug | 300 | 600 | 1,200 |
+|---|---|---|---|
+| in an end tag, `<i></old-wharf-pier>` | 0.02 | 0.03 | 0.05 |
+| behind `%`, `x%2d-wharf-pier.md` | 0.02 | 0.03 | 0.05 |
+| behind a hyphen and U+200B | 0.02 | 0.03 | 0.05 |
+| that is an element's name, `<b>x</strong>` | 2.2 | 8.7 | 35 |
+| in a label defined in another letter case, `[x][old-wharf-pier.md]` | 2.2 | 8.6 | 35 |
+
+**Known limits.**
+
+- **Nested reference links.** Where reference links stand inside one another and their labels resolve differently in the text and in the marked copy, the two can line up although the slug is not what the text shows in that place. The words shown there are then excused. They can only be the words of a public slug that stands in the same text, because a place must spell that slug; a name with any other word is not excused. The build's first check, which reads the pages and excuses no slug, refuses such a text in a page.
+- **Slow pages.** Hundreds of slugs that cannot be placed make a page slow: a public slug that is also the name of an HTML element inside a line, as in `<b>x</strong>`, or a link's label that is defined in another letter case. Each is tried alone in the end, so the time grows with about the square of their number, with or without a private name that nothing excuses. The build warns after 200 readings, and the result is unchanged.
+- A name inside a slug that cannot be placed is refused, though nothing stands outside it. The way out is a line of the allow list.
+- A part of an address that begins or ends with a character read as more than letters, such as a vulgar fraction or an enclosed number, is not excused. Slugs that are made from titles are ASCII, so no page is affected.
+- A slug that `known_places` excuses and should not, and a reading that differs from what the site shows, are outside this rule.

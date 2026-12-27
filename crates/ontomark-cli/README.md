@@ -237,14 +237,14 @@ A refused build exits `1` and writes nothing. `validate` warns at each line.
   a name that blocks and that the corpus does not allow. Two things are let
   through: the slug of a public page (its own, or made from its title for a
   link), and the slug or label the build makes from a public value that has the
-  name in another letter case. The scan reads the text around that slug or
-  label again, and also looks for a name that is partly in it and partly beside
-  it. A separate, slower check found no such name missed in 3,000,000
-  random texts, a third of them with markup and a third with accents; that is
-  a test, not a proof. **Known limit:** a name that stands directly beside such
-  a slug, with nothing but markup or an invisible character in between, can be
-  missed where the slug ends or begins with a hyphen or with a letter of a
-  script written without spaces (ADR-OM-014).
+  name in another letter case. The scan finds where that slug or
+  label lies in the text as it is read, and lets a name through only inside it:
+  a name that is partly in it, or directly beside it, is refused. Two separate,
+  slower checks found no such name missed in 6,000,000 random texts; that is a
+  test, not a proof. The scan is slow on a page with hundreds of slugs that are
+  also the name of an HTML element, as in `<b>x</strong>`, or a link's label that
+  is defined in another letter case: the build then warns, and the result is the
+  same. ADR-OM-014 has the known limits.
 
 Some names cannot block without stopping every build. They **warn**, with a
 count, and do not block:
