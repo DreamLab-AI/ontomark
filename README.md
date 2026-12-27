@@ -1,13 +1,18 @@
+<div align="center">
+
 # Ontomark
 
-**Ontologies written as Markdown notes, read and reasoned over by machines.**
-
-[Try it](#start-with-two-notes) · [CLI](#command-line) · [Architecture](#how-the-pieces-fit) · [Crates](#rust-crates) · [Status](#current-status-and-limits) · [Docs](#project-documentation)
-
-You keep writing notes the way you already do. A line or two of YAML frontmatter on a note (`type: class`, `subclass-of: ["[[Animal]]"]`) turns it into an ontology statement; everything else stays prose. Ontomark parses those notes without losing a byte, builds a typed model from them, reasons over it with an OWL 2 EL engine, compiles it to RDF and the web, and, when asked, lets a language model propose new facts for a note, grounded against the vocabulary the vault already has, with the quote that justifies each one. It is a Rust workspace, compiles to WebAssembly, and runs the same code inside Obsidian as on a server.
+### Ontologies written as Markdown notes, read and reasoned over by machines
 
 [![CI](https://github.com/DreamLab-AI/ontomark/actions/workflows/ci.yml/badge.svg)](https://github.com/DreamLab-AI/ontomark/actions/workflows/ci.yml)
 [![Licence](https://img.shields.io/badge/licence-MIT%20OR%20Apache--2.0-blue)](NOTICE)
+[![Release](https://img.shields.io/badge/release-v0.17.2-10b981)](https://github.com/DreamLab-AI/ontomark/releases)
+
+[Try two notes](#start-with-two-notes) · [Architecture](#how-the-pieces-fit) · [CLI](#command-line) · [Crates](#rust-crates) · [Status](#current-status-and-limits) · [Docs](#project-documentation)
+
+</div>
+
+You keep writing notes the way you already do. A line or two of YAML frontmatter (`type: class`, `subclass-of: ["[[Animal]]"]`) turns a note into an ontology statement; everything else stays plain prose. Ontomark parses those notes without losing a byte, builds a typed model, reasons over it with an OWL 2 EL engine, compiles versioned RDF/JSON-LD/NGG1 bundles with RDFS derivation certificates, and supports optional quote-grounded assisted ingest. It is a Rust workspace that compiles to WebAssembly and runs the same engine inside Obsidian and on a server.
 
 ## If you are new here
 
@@ -41,13 +46,7 @@ subclass-of: ["[[Animal]]"]
 ---
 ```
 
-Under the generic profile these are two classes, with Dog a subclass of Animal. Prose links stay navigation; only frontmatter makes axioms. In Obsidian, the plugin indexes, classifies and queries the vault locally, and previews every frontmatter edit as a diff before applying it.
-
-### Test what follows
-
-Add a third class, `Poodle`, with `subclass-of: ["[[Dog]]"]`. A query for subclasses of Animal should now include Poodle through Dog. Remove the Dog → Animal link and repeat the query. With only these three notes, Poodle remains a Dog and loses its inferred Animal parent.
-
-The [Obsidian plugin](https://github.com/DreamLab-AI/ontomark-obsidian) lets an author inspect that distinction locally. A publisher has a second job. Run `ontomark gate` with the pinned publishing CLI before distributing the graph. A public sentence can still name a private page after the compiler removes a link to it. The [publication rules](https://github.com/DreamLab-AI/ontomark/tree/main/crates/ontomark-cli#what-a-public-page-publishes-about-a-private-one) explain the checks added in 0.17 and refined in 0.17.2.
+Under the generic profile these are two classes, with Dog a subclass of Animal. Prose links stay navigation; only frontmatter makes axioms. In Obsidian, the [plugin](https://github.com/DreamLab-AI/ontomark-obsidian) indexes, classifies and queries the vault locally, and previews every frontmatter edit as a diff before applying it. When publishing a mixed public/private corpus, `ontomark gate` checks links, dependencies and private-name leakage ([publication rules](crates/ontomark-cli/README.md#what-a-public-page-publishes-about-a-private-one)).
 
 ## How the pieces fit
 
@@ -85,12 +84,14 @@ Every arrow out of the CLI carries a **generation**: `<prefix>@<commit>` (`visio
 
 | Repository | Role |
 | --- | --- |
-| **ontomark** (here) | The engine: crates, CLI, wasm build, estate profile. The producer of the public site's bundles and of the shared context files. VisionClaw's `vault` still builds its own ontology release. |
-| [ontomark-obsidian](https://github.com/DreamLab-AI/ontomark-obsidian) | The desktop plugin. Embeds the wasm engine; offline by default; one optional network call for assisted ingest. |
-| DreamLab authoring vault | Private source of the published corpus. Its publishing workflow pins Ontomark; public data is distributed through [knowledgeGraph](https://github.com/DreamLab-AI/knowledgeGraph). |
-| [loom](https://github.com/DreamLab-AI/loom) | The Ontology Loom: serves the reasoned closure, SPARQL and grounded answers over a published generation. |
-| [VisionClaw](https://github.com/DreamLab-AI/VisionClaw) | The XR/GPU knowledge-graph application. Consumes the machine-scope bundle for its force layout. |
-| [Stratum](https://github.com/DreamLab-AI/stratum) | The agent runtime (it replaces Agentbox, now a private repository). Its workspace image bundles the `ontomark` CLI in the `workspace-tools` layer and links it into `/opt/stratum/bin`. |
+| **ontomark** (here, `0.17.2`) | The engine: crates, CLI, WASM build, `rdfs-certificate`, `ontomark-ngg1`, `ontomark-graph` (`0.4.0`) and estate profile. |
+| [ontomark-obsidian](https://github.com/DreamLab-AI/ontomark-obsidian) (`0.9.0`) | Desktop Obsidian plugin embedding the WASM engine and `ontomark-graph` renderer; offline by default. |
+| [Vellum](https://github.com/DreamLab-AI/vellum-markdown-editor) (`0.6.0`) & [vowl-wasm](https://github.com/DreamLab-AI/vowl-wasm) (`0.4.0`) | Vellum shares `ontomark-graph` for its VS Code note graph; `vowl-wasm` re-exports `ontomark-ngg1` and supplies the WASM force layout. |
+| [knowledgeGraph](https://github.com/DreamLab-AI/knowledgeGraph) & `visionGraph` *(private)* | Authoring vault and public distribution ([narrativegoldmine.com](https://narrativegoldmine.com/)) built with pinned Ontomark releases. |
+| [Loom](https://github.com/DreamLab-AI/loom) | Serves reasoned closure, alias lookup, bounded SPARQL and model grounding over published generations. |
+| [VisionClaw](https://github.com/DreamLab-AI/VisionClaw) | Spatial desktop/XR knowledge-graph application consuming machine-scope bundles and sharing `rdfs-certificate`. |
+| [Stratum](https://github.com/DreamLab-AI/stratum) (`0.1.0-alpha.31`) | Sovereign agent runtime (replaced retired `agentbox`); bundles the `ontomark` CLI in workspaces and ships the optional ontology skill module. |
+| [VisionFlow](https://github.com/DreamLab-AI/VisionFlow) | Ecosystem canon, compatibility matrix and cross-repo diagrams (`docs/diagrams/ontomark/`). |
 
 ### Vault layout
 
@@ -183,29 +184,21 @@ cargo build --locked -p ontomark-ingest --target wasm32-unknown-unknown --releas
 
 ## Current status and limits
 
-**Reviewed 27 December 2026.** The CLI and compiler manifests declare **0.17.2**, the estate profile and WASM engine manifests **0.17.0**; the latest tag before 0.17.2 is `v0.17.1`.
+**Updated 27 December 2026.** The CLI and compiler are at **`v0.17.2`** (estate profile and WASM engine `0.17.0`). Release `0.17.x` hardens public/private publication gates (refusing leaked private page names in public prose unless listed in `ontology/allowed-private-names.yaml`, with deterministic host-independent `overview.json` layouts and slug-boundary checks in `0.17.1`–`0.17.2`). Consumers pin releases independently (for example, `ontomark-obsidian` pins its WASM engine by tag and SHA-256).
 
-0.17.2 changes only the last scan of the written files: a private name is excused only where the text, as it is read, shows it wholly inside a public page's slug.
+<details>
+<summary><strong>Release history highlights (0.6.0 → 0.17.2)</strong></summary>
 
-0.17.1 changes only the same scan, which refuses a private name that is partly in a public page's slug and partly beside it.
+- **0.17.0–0.17.2:** AST-level private-reference stripping, plain-text private-name gate (`ontology/allowed-private-names.yaml`), `validate --show-private-names`, host-independent `overview.json` coordinates, refined slug-boundary checks.
+- **0.16.0:** Adds class alias lists (`al`) to `data/scaffold-index.json` for synonym matching in Loom and search consumers.
+- **0.15.0:** Retires placeholder `temporal:` namespace in favour of `context/v5.jsonld` and `vc:validFrom`/`vc:validUntil` (`estate-temporal-v3`).
+- **0.14.0:** Adds optional `working_private_store: git` in `ontology/vocabulary.yaml` (making `visibility: private` default for working pages).
+- **0.11.0–0.13.0:** Adds `DEPENDENCY_CYCLE` conflict detection and full OWL 2 DL parent declarations, allowing ELK/HermiT to classify the single `data/ontology.ttl` output.
+- **0.6.0:** Adds `rdfs-certificate` (`oo-cert/1`) derivation certificates and consequence deltas shared with VisionClaw ([ADR-OM-009](docs/adr/ADR-OM-009-every-published-closure-carries-a-derivation-certificate.md)).
 
-0.17.0 changes how a build treats private pages: every reference to one is removed from every output by parsing the page. A private page's name typed as plain words is not a reference, so `ontomark gate` and `ontomark build` refuse a corpus whose public pages hold any name of a private page (title, alias, label, file name or slug), however it is marked up, unless the corpus allows that name for that page; machine outputs also mask what 0.16.0 masked; 0.16.0 and earlier leave such names in the text of public pages without a check, so run `ontomark gate` from 0.17.0 on any corpus already published with them ([what a public page publishes about a private one](crates/ontomark-cli/README.md#what-a-public-page-publishes-about-a-private-one)). It adds the allow list `ontology/allowed-private-names.yaml`, `private-set`, `retired propose`, `validate --publication`, `gate --publication` and `validate --show-private-names`; the published `content_digest` covers published content only; and `data/graph/overview.json` coordinates no longer depend on the host, and differ from 0.16.0's (on the visionGraph corpus 91 of 95 nodes move, by at most 1.722 units in a layout that reaches 2,191 from its centre). 0.16.0 changed `data/scaffold-index.json` only: each public class entry gains an `al` key listing its aliases (trimmed, de-duplicated, without its own title), omitted when the class has none, so a consumer that matches prompts against the index can see synonyms; a reader that ignores unknown keys is unaffected, and a vault without aliases builds the same bytes as under 0.15.0.
+</details>
 
-0.15.0 retires memory-ontology's placeholder namespace (ADR-OM-014 amendment of 2026-12-04): a vocabulary 3 build writes `context/v5.jsonld` and `ns/v5.jsonld` in place of v4, and publishes a page's authored time as the estate's own `vc:validFrom` and `vc:validUntil` instead of `temporal:` terms (no `temporal:` term is emitted), while vocabulary 2 output is unchanged; the temporal contract is `estate-temporal-v3` (`conformance/temporal/vectors-v3.json`, replacing v1 and v2, with memory-ontology's w3id terms and a Turtle fixture checked against its v0.4.0 SHACL shapes). `ontomark migrate m0002-vocabulary-v3` writes the v5 context. A vocabulary 3 vault must change `context:` in `ontology/vocabulary.yaml` to `https://narrativegoldmine.com/context/v5.jsonld`.
-
-0.14.0 adds an optional `working_private_store` key to `ontology/vocabulary.yaml` (ADR-VG-012 §5 as amended 2026-12-01): with `git`, `visibility: private` is accepted, becomes the default for created and adopted working pages, and `shared` draws the warning `SHARED_IN_PRIVATE_STORE`; without the key, or with `pod` (declared, not yet available), `private` stays refused, as before.
-
-0.13.0 withdraws `data/ontology-dl.ttl`: with `requires` and `depends-on` acyclic, ELK and HermiT classify the full `data/ontology.ttl` (visionGraph: ELK 48 s, HermiT 78 s), so the build has one ontology output again.
-
-0.12.0 adds the `DEPENDENCY_CYCLE` conflict (high, blocks the gate): `requires` and `depends-on` are transitive, so a cycle of any length makes every member require itself and stalls ELK and HermiT, and `ontomark conflicts` now reports each strongly connected group once.
-
-0.11.0 changes the Turtle build only: every `rdfs:subClassOf` parent without a page is now declared an `owl:Class` with a label (the file is valid OWL 2 DL; no axiom is added, so the classification and the certificate derivations are unchanged) (0.11.0 also added `data/ontology-dl.ttl`, withdrawn in 0.13.0). The Obsidian plugin pins its engine by release tag and SHA-256, so engine changes reach the editor only when the plugin is repinned. Check each consumer’s pin and generation before treating a toolchain change as an estate-wide deployment.
-
-Version 0.6.0 adds an RDFS derivation certificate and consequence-delta support through the shared [`rdfs-certificate`](crates/rdfs-certificate) crate. The compiler checks the certified named subclass closure against its classifier output and refuses a mismatch. This is a derivation check under the implemented rules, not a proof of arbitrary OWL entailment or the truth of source assertions. [`certificate.rs`](crates/ontomark-compile/src/certificate.rs) and [ADR-OM-009](docs/adr/ADR-OM-009-every-published-closure-carries-a-derivation-certificate.md) define the boundary. An independent Lean checker is a separate tool; producing a certificate does not establish that it has been run.
-
-This is experimental software. The reasoner implements a subset of OWL 2 EL and reports unsupported constructs explicitly; dropped existential restrictions make a classification incomplete ([ADR-OM-004](docs/adr/ADR-OM-004-owl2-el-as-the-local-reasoning-profile.md) records why EL, and how non-EL is named rather than dropped). The native publication compiler retains its legacy estate profile semantics while using the shared reasoner; typed in-memory projection is available through the compiler's `model-projection` feature.
-
-Turtle, JSON-LD, SHACL, SKOS, PROV-O and Dublin Core form the publication surface. Public outputs leave out private pages and remove references to them: links, embeds, identifiers and relation entries. Free text is published as written, so a private page's name typed as plain words appears in it; `gate` and `build` refuse exact matches that the corpus does not allow. (Release 0.16.0 behaves differently: see [the CLI README](crates/ontomark-cli/README.md#what-a-public-page-publishes-about-a-private-one).) Conformance and privacy tests record the supported behaviour; no claim of complete OWL 2 EL or universal standards conformance is made. The NGG1 graph format collapses named relations to one edge type; per-relation edges need a format bump.
+This is experimental software. The reasoner implements a subset of OWL 2 EL and names unsupported constructs explicitly rather than dropping them silently ([ADR-OM-004](docs/adr/ADR-OM-004-owl2-el-as-the-local-reasoning-profile.md)). Conformance and privacy tests establish the supported profile, not complete OWL 2 EL coverage; NGG1 currently collapses named relations to a single edge type.
 
 ## Project documentation
 
