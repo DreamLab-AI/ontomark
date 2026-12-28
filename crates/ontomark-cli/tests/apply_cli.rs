@@ -205,7 +205,7 @@ fn the_signed_event_itself_is_accepted_as_the_proposal() {
 }
 
 /// VisionClaw's proposals never expire: they carry no `stale_after`. Such a one may be old, and is
-/// held to the page it was made for like any other.
+/// refused like any other when the lines around its change are no longer as they were.
 #[test]
 fn a_proposal_without_an_expiry_is_applied_but_not_to_a_page_changed_since() {
     let fx = Fixture::new();

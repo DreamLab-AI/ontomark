@@ -189,7 +189,7 @@ cargo build --locked -p ontomark-ingest --target wasm32-unknown-unknown --releas
 <details>
 <summary><strong>Release history highlights (0.6.0 → 0.17.3)</strong></summary>
 
-- **0.17.3:** `ontomark apply` accepts a proposal without `stale_after`, which never expires; a page changed since the proposal is still refused as `STALE`.
+- **0.17.3:** `ontomark apply` accepts a proposal without `stale_after`, which never expires; it is still refused as `STALE` when the lines it changes, or those around them, have changed or moved.
 - **0.17.0–0.17.2:** AST-level private-reference stripping, plain-text private-name gate (`ontology/allowed-private-names.yaml`), `validate --show-private-names`, host-independent `overview.json` coordinates, refined slug-boundary checks.
 - **0.16.0:** Adds class alias lists (`al`) to `data/scaffold-index.json` for synonym matching in Loom and search consumers.
 - **0.15.0:** Retires placeholder `temporal:` namespace in favour of `context/v5.jsonld` and `vc:validFrom`/`vc:validUntil` (`estate-temporal-v3`).
