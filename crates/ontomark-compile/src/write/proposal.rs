@@ -150,7 +150,10 @@ pub struct PatchProposal {
     pub proposer: String,
     /// The build generation the proposal was computed against.
     pub generation: String,
-    /// ISO-8601 instant after which the proposal reverts to draft.
+    /// ISO-8601 instant after which the proposal reverts to draft. Empty for one
+    /// that never expires: the JSON then has no such field, and one without it
+    /// is read as empty.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub stale_after: String,
     /// Every page this proposal changes, sorted, including the subject.
     ///
@@ -168,14 +171,15 @@ pub struct PatchProposal {
     pub pages: Vec<String>,
 }
 
-/// How long a proposal stays live before it expires (decision Q7).
+/// How long a proposal that expires stays live (decision Q7). Proposals need not expire.
 pub const STALE_AFTER_DAYS: i64 = 14;
 
 impl PatchProposal {
     /// Assemble a proposal and compute its digest.
     ///
     /// `stale_after` is supplied by the caller rather than read from the clock
-    /// so the whole type stays deterministic and testable.
+    /// so the whole type stays deterministic and testable; empty means that the
+    /// proposal never expires.
     ///
     /// The nine parameters are the nine fields of contract C4 minus the two
     /// this constructor derives; collapsing them into a builder would hide the
@@ -577,5 +581,16 @@ mod tests {
         }
         assert_eq!(json["level"], "content");
         assert_eq!(json["kind"], "amend");
+    }
+
+    #[test]
+    fn a_proposal_that_never_expires_has_no_expiry_field() {
+        let dated = proposal(vec![]);
+        let mut json = serde_json::to_value(&dated).unwrap();
+        json.as_object_mut().unwrap().remove("stale_after");
+        let read: PatchProposal = serde_json::from_value(json.clone()).unwrap();
+        assert_eq!(read.stale_after, "");
+        assert_eq!(read.expected_digest(), dated.digest);
+        assert_eq!(serde_json::to_value(&read).unwrap(), json);
     }
 }

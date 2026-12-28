@@ -6,7 +6,7 @@
 
 [![CI](https://github.com/DreamLab-AI/ontomark/actions/workflows/ci.yml/badge.svg)](https://github.com/DreamLab-AI/ontomark/actions/workflows/ci.yml)
 [![Licence](https://img.shields.io/badge/licence-MIT%20OR%20Apache--2.0-blue)](NOTICE)
-[![Release](https://img.shields.io/badge/release-v0.17.2-10b981)](https://github.com/DreamLab-AI/ontomark/releases)
+[![Release](https://img.shields.io/badge/release-v0.17.3-10b981)](https://github.com/DreamLab-AI/ontomark/releases)
 
 [Try two notes](#start-with-two-notes) · [Architecture](#how-the-pieces-fit) · [CLI](#command-line) · [Crates](#rust-crates) · [Status](#current-status-and-limits) · [Docs](#project-documentation)
 
@@ -84,7 +84,7 @@ Every arrow out of the CLI carries a **generation**: `<prefix>@<commit>` (`visio
 
 | Repository | Role |
 | --- | --- |
-| **ontomark** (here, `0.17.2`) | The engine: crates, CLI, WASM build, `rdfs-certificate`, `ontomark-ngg1`, `ontomark-graph` (`0.4.0`) and estate profile. |
+| **ontomark** (here, `0.17.3`) | The engine: crates, CLI, WASM build, `rdfs-certificate`, `ontomark-ngg1`, `ontomark-graph` (`0.4.0`) and estate profile. |
 | [ontomark-obsidian](https://github.com/DreamLab-AI/ontomark-obsidian) (`0.9.0`) | Desktop Obsidian plugin embedding the WASM engine and `ontomark-graph` renderer; offline by default. |
 | [Vellum](https://github.com/DreamLab-AI/vellum-markdown-editor) (`0.6.0`) & [vowl-wasm](https://github.com/DreamLab-AI/vowl-wasm) (`0.4.0`) | Vellum shares `ontomark-graph` for its VS Code note graph; `vowl-wasm` re-exports `ontomark-ngg1` and supplies the WASM force layout. |
 | [knowledgeGraph](https://github.com/DreamLab-AI/knowledgeGraph) & `visionGraph` *(private)* | Authoring vault and public distribution ([narrativegoldmine.com](https://narrativegoldmine.com/)) built with pinned Ontomark releases. |
@@ -108,7 +108,7 @@ cargo install ontomark
 Each [release](https://github.com/DreamLab-AI/ontomark/releases) ships, built by [`release.yml`](.github/workflows/release.yml) from the tagged source, a static Linux x86-64 binary (runs on glibc and Nix hosts alike), a SHA-256 receipt, and the versioned WASM engine bundle the plugin pins.
 
 ```bash
-V=0.17.2
+V=0.17.3
 curl -fLO https://github.com/DreamLab-AI/ontomark/releases/download/v$V/ontomark-x86_64-unknown-linux-gnu
 curl -fLO https://github.com/DreamLab-AI/ontomark/releases/download/v$V/ontomark-x86_64-unknown-linux-gnu.sha256
 sha256sum --check ontomark-x86_64-unknown-linux-gnu.sha256
@@ -145,12 +145,12 @@ Each crate has a README and full rustdoc with executable examples. Read them in 
 | [ontomark-source](crates/ontomark-source) | 0.1.0 | The Source port: local files and URLs as text with a content version, and a ledger that skips unchanged sources. |
 | [ontomark-jev](crates/ontomark-jev) | 0.8.0 | Opt-in **Jev option** for ingest (typed Choice/Noul decisions via System One), off by default, exact fallback to the plain path. See its README. |
 | [rdfs-certificate](crates/rdfs-certificate) | 0.1.1 | RDFS forward chaining that records every step in the `oo-cert/1` certificate format an independent checker re-verifies, and the consequence delta between two graphs. No graph library; used by ontomark and by VisionClaw's `vault`. |
-| [ontomark-compile](crates/ontomark-compile) | 0.17.2 | The publication compiler: emitters, redaction, the two-scope build, vault layout, generation identity, the derivation certificate. |
+| [ontomark-compile](crates/ontomark-compile) | 0.17.3 | The publication compiler: emitters, redaction, the two-scope build, vault layout, generation identity, the derivation certificate. |
 | [ontomark-ngg1](crates/ontomark-ngg1) | 0.1.0 | The shared binary graph format and its zero-copy reader. |
 | [ontomark-profile-estate](profiles/estate) | 0.17.0 | The DreamLab estate's rules as data; most users want `--profile generic` and never depend on it. |
 | [ontomark-wasm](crates/ontomark-wasm) | release asset | The worker-friendly engine protocol: index, update, classify, query, patch, ingest. |
 | [ontomark-write](crates/ontomark-write) | 0.2.0 | The headless write engine: lossless patches, stamps and clocks, the vocabulary 3 review lifecycle, and validation before every write; no I/O in its core, so it builds for `wasm32`. The CLI writes through it; the Obsidian plugin does not yet. |
-| [ontomark](crates/ontomark-cli) | 0.17.2 | The installable CLI: `cargo install ontomark`. `ontomark ingest` turns external sources into a `vault propose` bundle. |
+| [ontomark](crates/ontomark-cli) | 0.17.3 | The installable CLI: `cargo install ontomark`. `ontomark ingest` turns external sources into a `vault propose` bundle. |
 | [ontomark-ingest-bench](crates/ontomark-ingest-bench) | not published | The labelled extraction benchmark: grounding, model and Jev arms, selective-risk curves. |
 | [ontomark-graph](packages/graph) | [0.4.0](https://github.com/DreamLab-AI/ontomark/releases/tag/ontomark-graph-v0.4.0) | The shared offline graph renderer for desktop and web hosts, with a host-side layout driver. |
 
@@ -184,11 +184,12 @@ cargo build --locked -p ontomark-ingest --target wasm32-unknown-unknown --releas
 
 ## Current status and limits
 
-**Updated 27 December 2026.** The CLI and compiler are at **`v0.17.2`** (estate profile and WASM engine `0.17.0`). Release `0.17.x` hardens public/private publication gates (refusing leaked private page names in public prose unless listed in `ontology/allowed-private-names.yaml`, with deterministic host-independent `overview.json` layouts and slug-boundary checks in `0.17.1`–`0.17.2`). Consumers pin releases independently (for example, `ontomark-obsidian` pins its WASM engine by tag and SHA-256).
+**Updated 28 December 2026.** The CLI and compiler are at **`v0.17.3`** (estate profile and WASM engine `0.17.0`). Release `0.17.x` hardens public/private publication gates (refusing leaked private page names in public prose unless listed in `ontology/allowed-private-names.yaml`, with deterministic host-independent `overview.json` layouts and slug-boundary checks in `0.17.1`–`0.17.2`). Consumers pin releases independently (for example, `ontomark-obsidian` pins its WASM engine by tag and SHA-256).
 
 <details>
-<summary><strong>Release history highlights (0.6.0 → 0.17.2)</strong></summary>
+<summary><strong>Release history highlights (0.6.0 → 0.17.3)</strong></summary>
 
+- **0.17.3:** `ontomark apply` accepts a proposal without `stale_after`, which never expires; a page changed since the proposal is still refused as `STALE`.
 - **0.17.0–0.17.2:** AST-level private-reference stripping, plain-text private-name gate (`ontology/allowed-private-names.yaml`), `validate --show-private-names`, host-independent `overview.json` coordinates, refined slug-boundary checks.
 - **0.16.0:** Adds class alias lists (`al`) to `data/scaffold-index.json` for synonym matching in Loom and search consumers.
 - **0.15.0:** Retires placeholder `temporal:` namespace in favour of `context/v5.jsonld` and `vc:validFrom`/`vc:validUntil` (`estate-temporal-v3`).
