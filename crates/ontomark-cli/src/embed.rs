@@ -6,8 +6,21 @@
 use ontomark_compile::build::records::{Embedder, MODEL_ID};
 use serde_json::{json, Value};
 
-/// The estate's default Xinference endpoint on the LAN.
-pub const DEFAULT_ENDPOINT: &str = "http://192.168.2.132:9997/v1/embeddings";
+/// The endpoint without a setting: Xinference on this machine, at its own port.
+pub const DEFAULT_ENDPOINT: &str = "http://localhost:9997/v1/embeddings";
+
+/// What went wrong and how to set the endpoint. The URL is left out, and with it
+/// `ureq`'s own message, which repeats it: it can carry a password or a key.
+fn failed(error: &ureq::Error) -> anyhow::Error {
+    let what = match error {
+        ureq::Error::Status(code, _) => format!("HTTP status {code}"),
+        ureq::Error::Transport(e) => e.kind().to_string(),
+    };
+    anyhow::anyhow!(
+        "embedding request failed: {what}. Set the endpoint with --embed-endpoint or \
+         ONTOMARK_EMBED_ENDPOINT; without either it is on this machine"
+    )
+}
 
 /// Xinference over HTTP.
 #[derive(Debug, Clone)]
@@ -37,7 +50,7 @@ impl Embedder for Xinference {
             .build()
             .post(&self.endpoint)
             .send_json(json!({ "model": MODEL_ID, "input": texts }))
-            .map_err(|e| anyhow::anyhow!("embedding request to {} failed: {e}", self.endpoint))?
+            .map_err(|e| failed(&e))?
             .into_json()
             .map_err(|e| anyhow::anyhow!("embedding response was not JSON: {e}"))?;
         let data = response["data"]
@@ -59,5 +72,15 @@ impl Embedder for Xinference {
                     })
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_default_endpoint_is_on_this_machine() {
+        assert_eq!(DEFAULT_ENDPOINT, "http://localhost:9997/v1/embeddings");
     }
 }
