@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: aa33e74c60f8421ddbb269c9ed026fbe06e30da7
+verified_commit: 834cd6b314ad4c2f2488d0a74dfcd08ee7c9d380
 verified_paths: [crates/ontomark-cli/src/main.rs, crates/ontomark-compile/tests/machine_scope.rs]
 owner: jjohare
 review_trigger: "a DEPRECATION.md step changes a producer, a consumer projection or the generation identity; VisionClaw ADR-2137 or Agentbox ADR-2136 is accepted or rejected"
@@ -163,3 +163,7 @@ Re-verified. The governed paths changed because the command line refuses and mar
 ## Re-verification — 2026-12-22 (the private-name check, third round)
 
 Re-verified. The governed paths changed for ADR-OM-014 (third note of 22 December 2026): the command line withholds more in what it prints, and `machine_scope.rs` has a key and a reason that the stricter allow list takes. The machine bundle is unchanged.
+
+## Re-verification — 2026-12-30 (the embedding endpoint)
+
+Re-verified. The only governed change since the previous verification is in `crates/ontomark-cli/src/main.rs`: `ontomark build --help` no longer shows the value of `ONTOMARK_EMBED_ENDPOINT`. The embeddings call is still made by the command line, and `--scope machine` still builds the private machine bundle as before.

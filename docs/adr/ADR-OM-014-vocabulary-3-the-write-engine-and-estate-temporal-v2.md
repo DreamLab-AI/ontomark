@@ -8,7 +8,7 @@ activation_status: staged
 supersedes: []
 superseded_by: []
 amends: [ADR-OM-012]
-verified_commit: 82351dc3eb49071a2f03355fa74e603555de183d
+verified_commit: 834cd6b314ad4c2f2488d0a74dfcd08ee7c9d380
 verified_paths: [crates/ontomark-compile/src/input/vocabulary.rs, crates/ontomark-compile/src/input/time.rs, crates/ontomark-compile/src/input/principal.rs, crates/ontomark-compile/src/input/okf.rs, crates/ontomark-compile/src/check/v3, crates/ontomark-compile/src/check/validate.rs, crates/ontomark-compile/src/build/attribution.rs, crates/ontomark-compile/src/build/turtle.rs, crates/ontomark-compile/src/build/okf.rs, crates/ontomark-compile/src/build/page_api.rs, crates/ontomark-compile/src/build/redact.rs, crates/ontomark-compile/src/build/mod.rs, crates/ontomark-compile/src/ir/model.rs, crates/ontomark-compile/src/migrate, crates/ontomark-write, crates/ontomark-cli/src/main.rs, crates/ontomark-cli/src/memory_cmd.rs, crates/ontomark-cli/tests/vocab_v3.rs, crates/ontomark-cli/tests/vocab-v3-vault, crates/ontomark-cli/tests/conformance.rs, crates/ontomark-wasm/Cargo.toml, conformance/fixtures/estate-small.golden, conformance/temporal/vectors-v3.json, conformance/temporal/fixture-v3.ttl, conformance/temporal/README.md, crates/ontomark-reason/tests/temporal_contract.rs, NOTICE]
 owner: jjohare
 review_trigger: the owner tags 0.10.0 or a consumer pins it; the Obsidian plugin is wired to ontomark-write; a vault other than visionGraph adopts vocabulary 3; VisionClaw vendors vectors-v3.json; memory-ontology changes a term or IRI used here after v0.4.0
@@ -883,3 +883,7 @@ This is the rule by which the last scan excuses a name inside a public page's sl
 - A name inside a slug that cannot be placed is refused, though nothing stands outside it. The way out is a line of the allow list.
 - A part of an address that begins or ends with a character read as more than letters, such as a vulgar fraction or an enclosed number, is not excused. Slugs that are made from titles are ASCII, so no page is affected.
 - A slug that `known_places` excuses and should not, and a reading that differs from what the site shows, are outside this rule.
+
+## Re-verification — 2026-12-30 (the embedding endpoint)
+
+Re-verified. The only governed change since the previous verification is in `crates/ontomark-cli/src/main.rs`: `ontomark build --help` no longer shows the value of `ONTOMARK_EMBED_ENDPOINT`. The version switch, the write path and the private-name check are unchanged.

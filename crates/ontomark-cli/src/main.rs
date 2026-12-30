@@ -489,7 +489,13 @@ struct BuildArgs {
     with_rvdb: bool,
     /// The OpenAI-compatible `/v1/embeddings` endpoint `--with-rvdb` calls
     /// (`bge-small-en-v1.5`, 384 dimensions, locked).
-    #[arg(long, default_value = embed::DEFAULT_ENDPOINT, env = "ONTOMARK_EMBED_ENDPOINT")]
+    // The value can carry a password or a key, so `--help` does not show it.
+    #[arg(
+        long,
+        default_value = embed::DEFAULT_ENDPOINT,
+        env = "ONTOMARK_EMBED_ENDPOINT",
+        hide_env_values = true
+    )]
     embed_endpoint: String,
     /// An expiry to stamp into `.generation.json`.
     #[arg(long)]
