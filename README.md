@@ -17,7 +17,7 @@ You keep writing notes the way you already do. A line or two of YAML frontmatter
 - **Check public exports.** Version 0.17 removes parsed references to private pages and checks public text for private names against the corpus allowlist.
 - **Find a concept by another name.** Class aliases travel in the scaffold index, so a search for a synonym can reach the same class.
 - **Catch circular dependencies.** `ontomark conflicts` groups cycles in `requires` and `depends-on` for review.
-- **Explain an inference.** Compare named subclass conclusions between builds and inspect the RDFS derivations supporting them.
+- **Explain an inference.** `ontomark build --certificate-out <CERTIFICATE_OUT>` writes the RDFS derivations behind a build's conclusions, so each one can be inspected.
 
 ## If you are new here
 
