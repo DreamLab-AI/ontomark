@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 8ab86d0e7428d42fdf12294a5df59c2f00857edf
+verified_commit: 82351dc3eb49071a2f03355fa74e603555de183d
 verified_paths: [crates/ontomark-ingest/src/certification.rs, crates/ontomark-ingest/src/accept.rs, crates/ontomark-ingest/src/judge.rs, crates/ontomark-ingest/src/coverage.rs, crates/ontomark-ingest/tests/certification.rs, crates/ontomark-ingest/tests/coverage.rs, crates/ontomark-cli/src/ground_cmd.rs, crates/ontomark-cli/tests/conformance.rs, crates/ontomark-compile/src/input/okf.rs, crates/ontomark-compile/src/ir/model.rs, crates/ontomark-compile/src/build/page_api.rs, crates/ontomark-compile/src/build/okf.rs, crates/ontomark-compile/src/build/mod.rs, crates/ontomark-compile/src/write/edit.rs, conformance/fixtures/estate-small.golden/MANIFEST, crates/ontomark-compile/src/build/attribution.rs, crates/ontomark-parse/src/certification.rs, crates/ontomark-cli/src/ingest_cmd.rs, crates/ontomark-compile/src/ir/projection.rs, crates/ontomark-ingest/src/lib.rs, crates/ontomark-compile/src/check/v3/stamps.rs, crates/ontomark-write/src/actor.rs]
 owner: jjohare
 review_trigger: the first `verified` stamp written with `keys`; a release that the visionGraph publisher pins; a second actor kind admitted as human; a page API consumer that cannot take the added `certification` field
@@ -386,3 +386,7 @@ Re-verified. The only governed change since the previous verification is a docum
 ## Re-verification — 2026-12-22 (the private-name check, third round)
 
 Re-verified. The governed path changed for ADR-OM-014 (third note of 22 December 2026): a build that a finding stops withholds private names of the whole corpus from its message. The keyed certification and the generated contexts are unchanged.
+
+## Re-verification — 2026-12-26 (clippy 1.101)
+
+Re-verified. The only governed change since the previous verification replaces a closure in `crates/ontomark-compile/src/build/page_api.rs` with the value it gave, as clippy 1.101 asks. No output changes.

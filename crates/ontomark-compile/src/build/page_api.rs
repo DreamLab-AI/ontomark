@@ -341,10 +341,11 @@ fn wikilink_entries(record: &ClassRecord, alias_pages: &HashMap<String, String>)
         .iter()
         .map(|r| {
             let slug = r.slug();
-            alias_pages.get(&slug).map_or_else(
-                || (slug, r.label.as_str(), false),
-                |page| (page.clone(), r.label.as_str(), true),
-            )
+            alias_pages
+                .get(&slug)
+                .map_or((slug, r.label.as_str(), false), |page| {
+                    (page.clone(), r.label.as_str(), true)
+                })
         })
         .collect();
     for (slug, _, via_alias) in &resolved {

@@ -148,7 +148,7 @@ Dependency closure: whelk git `79a1ee2`, horned-owl 1.2.0, oxttl/oxrdf (tests on
 | VC-21 | `crates/vault/src/build/attribution.rs:24` `Roster`, `:31` `discover` (reads `ontology/attribution.yaml`), `:84` `resolve` | 111 | A | generator roster | 1 | profiles/estate roster | DELETE |
 | VC-22 | `crates/vault/src/build/{indexes.rs:30,:96,:253,:308; page_api.rs:18,:55; okf.rs:57}` | 1282 | C W | scaffold, prose and search indexes; page API; OKF bundle (Loom inputs) | 27 | ontomark-compile | DELETE |
 | VC-23 | `crates/vault/src/build/generation.rs:106` `generation_id`, `:118,:140` git | 447 | H A | generation identity | 13 | ontomark-cli (host) | DELETE |
-| VC-24 | `crates/vault/src/build/{mod.rs:291,publish.rs:176,rvdb.rs:29,:89}` | 2063 | H V | build orchestrator, publish staging, rvdb embeddings (hard-coded `http://192.168.2.132:9997` at `rvdb.rs:29`) | 34 | ontomark-cli; rvdb behind an optional capability with configurable endpoint | DELETE |
+| VC-24 | `crates/vault/src/build/{mod.rs:291,publish.rs:176,rvdb.rs:29,:89}` | 2063 | H V | build orchestrator, publish staging, rvdb embeddings (hard-coded private address on port 9997, removed from this record, at `rvdb.rs:29`) | 34 | ontomark-cli; rvdb behind an optional capability with configurable endpoint | DELETE |
 | VC-25 | `crates/vault/src/validate.rs:345` `validate` | 1377 | V | OKF and vocabulary validation | 27 | ontomark-compile validation | DELETE |
 | VC-26 | `crates/vault/src/conflicts.rs:312` `analyse` | 556 | V | conflict analysis | 10 | ontomark-compile | DELETE |
 | VC-27 | `crates/vault/src/gate.rs:122` `run` | 326 | V | tiered quality gate | 8 + `publish_gate.rs` 6 | ontomark-cli `gate` | DELETE |

@@ -93,7 +93,7 @@ generation        = ".generation.json"
 [build.embedding]
 model = "bge-small-en-v1.5"
 dimensions = 384
-endpoint = "http://192.168.2.132:9997"    # xinference on machinelearn
+endpoint = "http://localhost:9997"    # xinference on machinelearn
 
 [build.generation]
 # Written to .generation.json; Loom's /health and manifest surface it (PRD Q8).

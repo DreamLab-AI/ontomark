@@ -204,6 +204,34 @@ fn the_signed_event_itself_is_accepted_as_the_proposal() {
         .contains("disjoint-with:"));
 }
 
+/// VisionClaw's proposals never expire: they carry no `stale_after`. Such a one may be old, and is
+/// refused like any other when the lines around its change are no longer as they were.
+#[test]
+fn a_proposal_without_an_expiry_is_applied_but_not_to_a_page_changed_since() {
+    let fx = Fixture::new();
+    let mut proposal = fx.proposal.clone();
+    proposal.as_object_mut().unwrap().remove("stale_after");
+    let event = serde_json::json!({
+        "id": "00", "pubkey": "00", "created_at": 1, "kind": 31402,
+        "tags": [], "content": proposal.to_string(), "sig": "00"
+    });
+    let path = fx.proposal_path.with_file_name("event.json");
+    write(&path, &event.to_string());
+    let path = path.to_str().unwrap();
+
+    let since = FT.replace("- '[[Token]]'\n", "- '[[Token]]'\n- '[[Asset]]'\n");
+    assert_ne!(since, FT);
+    std::fs::write(fx.page(), &since).unwrap();
+    let late = fx.apply(path, &["--expect", "docs=1"]);
+    assert_eq!(late.status.code(), Some(2), "{late:?}");
+    assert_eq!(json(&late)["code"], "STALE");
+    assert_eq!(std::fs::read_to_string(fx.page()).unwrap(), since);
+
+    std::fs::write(fx.page(), FT).unwrap();
+    let output = fx.apply(path, &["--expect", "docs=1"]);
+    assert!(output.status.success(), "{output:?}");
+}
+
 #[test]
 fn a_page_changed_around_the_hunk_is_stale() {
     let fx = Fixture::new();

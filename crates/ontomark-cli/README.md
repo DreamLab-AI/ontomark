@@ -18,7 +18,7 @@ or take the static Linux x86-64 binary from a
 [GitHub release](https://github.com/DreamLab-AI/ontomark/releases):
 
 ```bash
-V=0.17.0
+V=0.17.4
 curl -fLO https://github.com/DreamLab-AI/ontomark/releases/download/v$V/ontomark-x86_64-unknown-linux-gnu
 curl -fLO https://github.com/DreamLab-AI/ontomark/releases/download/v$V/ontomark-x86_64-unknown-linux-gnu.sha256
 sha256sum --check ontomark-x86_64-unknown-linux-gnu.sha256
@@ -80,7 +80,7 @@ name, so a vault at `~/Vaults/Notes` produces `Notes@<sha>`.
 | `validate` | Frontmatter grammar, vocabulary agreement, link integrity, credential scan and the public gate for the selected vaults. |
 | `gate --tier quick\|full` | The autonomous continuation gate: validation, and with `full` conflicts plus the OWL 2 EL classifier. |
 | `conflicts` | Semantic conflict detection with a failing `--severity`. |
-| `build --out DIR` | The publication build. `--scope machine` writes the machine bundle (knowledge plus the working vault's public notes as plain records, no `publish/`); `--with-rvdb` adds embedded records; `--publish-out` stages the Markdown elsewhere; `--certificate-out DIR` also writes the RDFS derivation certificate of the published graph (`oo-cert/1`), refused with exit 2 if it does not cover the classifier's closure (ADR-OM-009). |
+| `build --out DIR` | The publication build. `--scope machine` writes the machine bundle (knowledge plus the working vault's public notes as plain records, no `publish/`); `--with-rvdb` adds embedded records from the embedding service at `--embed-endpoint` (or `ONTOMARK_EMBED_ENDPOINT`; default `http://localhost:9997/v1/embeddings`); `--publish-out` stages the Markdown elsewhere; `--certificate-out DIR` also writes the RDFS derivation certificate of the published graph (`oo-cert/1`), refused with exit 2 if it does not cover the classifier's closure (ADR-OM-009). |
 | `find`, `retrieve`, `tree` | Title and alias search; expansion from seed pages along declared edge types; the taxonomy tree beneath a page. |
 | `edit`, `create`, `apply` | Guarded writes: a frontmatter edit with a declared blast radius, a new page from a staged file, a human-approved `kind: amend` proposal. |
 | `memory` | Working-memory pages through the write engine: create, review transitions, disputes and supersession. |
@@ -237,14 +237,14 @@ A refused build exits `1` and writes nothing. `validate` warns at each line.
   a name that blocks and that the corpus does not allow. Two things are let
   through: the slug of a public page (its own, or made from its title for a
   link), and the slug or label the build makes from a public value that has the
-  name in another letter case. The scan reads the text around that slug or
-  label again, and also looks for a name that is partly in it and partly beside
-  it. A separate, slower check found no such name missed in 3,000,000
-  random texts, a third of them with markup and a third with accents; that is
-  a test, not a proof. **Known limit:** a name that stands directly beside such
-  a slug, with nothing but markup or an invisible character in between, can be
-  missed where the slug ends or begins with a hyphen or with a letter of a
-  script written without spaces (ADR-OM-014).
+  name in another letter case. The scan finds where that slug or
+  label lies in the text as it is read, and lets a name through only inside it:
+  a name that is partly in it, or directly beside it, is refused. Two separate,
+  slower checks found no such name missed in 6,000,000 random texts; that is a
+  test, not a proof. The scan is slow on a page with hundreds of slugs that are
+  also the name of an HTML element, as in `<b>x</strong>`, or a link's label that
+  is defined in another letter case: the build then warns, and the result is the
+  same. ADR-OM-014 has the known limits.
 
 Some names cannot block without stopping every build. They **warn**, with a
 count, and do not block:

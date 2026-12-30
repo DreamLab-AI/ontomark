@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 8ab86d0e7428d42fdf12294a5df59c2f00857edf
+verified_commit: 834cd6b314ad4c2f2488d0a74dfcd08ee7c9d380
 verified_paths: [crates/ontomark-compile/src/profile/layout.rs, crates/ontomark-compile/src/profile.rs, crates/ontomark-compile/src/input/page.rs, crates/ontomark-compile/src/input/vocabulary.rs, crates/ontomark-compile/src/build/mod.rs, crates/ontomark-compile/src/migrate/plan.rs, crates/ontomark-cli/src/main.rs, crates/ontomark-cli/src/migrate_cmd.rs, crates/ontomark-cli/tests/layout_contract.rs, crates/ontomark-compile/src/check/bodies.rs, crates/ontomark-compile/src/check/repair.rs, crates/ontomark-compile/src/migrate/apply.rs, crates/ontomark-compile/src/migrate/journal.rs, crates/ontomark-compile/tests/migrate.rs, crates/ontomark-compile/src/migrate/m0002/mod.rs]
 owner: jjohare
 review_trigger: a change to root discovery, role placement, exclusions or a consumer adopting these checks
@@ -210,3 +210,7 @@ Re-verified. The governed paths changed for ADR-OM-014 (second note of 22 Decemb
 ## Re-verification — 2026-12-22 (the private-name check, third round)
 
 Re-verified. The governed paths changed for ADR-OM-014 (third note of 22 December 2026). `validate` and `gate` now also read the vault that was not selected, through the same layout, to know its private names. Which files are pages is unchanged.
+
+## Re-verification — 2026-12-30 (the embedding endpoint)
+
+Re-verified. The only governed change since the previous verification is in `crates/ontomark-cli/src/main.rs`: `ontomark build --help` no longer shows the value of `ONTOMARK_EMBED_ENDPOINT`. The layout is still checked at dispatch, before any role is selected.
