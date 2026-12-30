@@ -14,6 +14,11 @@
 
 You keep writing notes the way you already do. A line or two of YAML frontmatter (`type: class`, `subclass-of: ["[[Animal]]"]`) turns a note into an ontology statement; everything else stays plain prose. Ontomark parses those notes without losing a byte, builds a typed model, reasons over it with an OWL 2 EL engine, compiles versioned RDF/JSON-LD/NGG1 bundles with RDFS derivation certificates, and supports optional quote-grounded assisted ingest. It is a Rust workspace that compiles to WebAssembly and runs the same engine inside Obsidian and on a server.
 
+- **Check public exports.** Version 0.17 removes parsed references to private pages and checks public text for private names against the corpus allowlist.
+- **Find a concept by another name.** Class aliases travel in the scaffold index, so a search for a synonym can reach the same class.
+- **Catch circular dependencies.** `ontomark conflicts` groups cycles in `requires` and `depends-on` for review.
+- **Explain an inference.** `ontomark build --certificate-out <CERTIFICATE_OUT>` writes the RDFS derivations behind a build's conclusions, so each one can be inspected.
+
 ## If you are new here
 
 Ontomark keeps Markdown as the authoring format and derives a typed graph for software to query. Use it for a personal vault, a research taxonomy, a documentation vocabulary or a governed publication pipeline. The same parser and model support the native toolchain and the worker engine embedded in Obsidian; each host pins its own release.
